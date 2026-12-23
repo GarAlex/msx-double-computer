@@ -1,0 +1,311 @@
+; Double Computer 6.0 - the method for 128 KB of mapped RAM: installation and part 1.
+;
+; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
+; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
+; The loader finds the RAM slot; nothing depends on one machine's layout.
+;
+; A swap loses the VRAM address the program was writing to, and the VDP cannot
+; tell it. So a swap or copy waits until the program waits for a key in CHGET.
+; Pressing the same keys again does it at once.
+;
+; The program has two parts. Part 1 is in page 3 of the running computer. The same
+; place in the sleeping computer is never exchanged, so it holds part 2, different
+; code. Part 1 switches that mapper page (4) into page 2 and part 2 runs there, at
+; DEST-4000h. Part 2 does the exchange itself through pages 0 and 1.
+;
+;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
+;	FAEDh	VARS		each computer has its own, exchanged
+;
+; RAMP.MAC and RAMD.MAC put the pieces together: RAM1, RAM2, RAM3, and for disk keys DISK1 and
+; DISK2 between them. They only add code at the end of both parts, so all addresses are the
+; same with and without them. The loader can put one in place of the other while the sleeping
+; computer keeps its hooks.
+
+L_VARS		EQU	8
+VARS		EQU	LIMIT-L_VARS
+BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
+L_BUF		EQU	32
+PSGSAV		EQU	BUF+2*L_BUF
+SP_POINT	EQU	PSGSAV+16
+PPISAV		EQU	SP_POINT+2
+SLTSAV		EQU	PPISAV+1	;slot 0 register
+SOURCE		EQU	SLTSAV+1
+	.z80
+
+P0	EQU	$		;the header, see DCDEF.MAC
+	DW	PEND-P0
+	DB	FLAGS
+	DW	IDWORD
+	JP	CHECK
+	JP	INSTALL
+	JP	SETDISK
+	DW	PROGRAM,OLDKEY,TICK,OLDINT,CHGE,OLDCHG,GUARD,DOIT,MESS
+
+; Copy both parts to their places. If the program is running already (V_UP), it keeps its
+; variables and the old hooks.
+INSTALL:
+	CALL	SET2
+	LD	A,(V_UP)
+	OR	A
+	JR	Z,FRESH
+	LD	HL,OLDKEY
+	LD	DE,OLDKEY-PROGRAM+S
+	LD	BC,5
+	LDIR
+	LD	HL,OLDINT
+	LD	DE,OLDINT-PROGRAM+S
+	LD	BC,5
+	LDIR
+	LD	HL,OLDCHG
+	LD	DE,OLDCHG-PROGRAM+S
+	LD	BC,5
+	LDIR
+FRESH:
+	LD	HL,S
+	LD	DE,PROGRAM
+	LD	BC,LEN
+	LDIR
+	LD	A,(V_UP)
+	OR	A
+	JR	NZ,OLDV
+	LD	HL,SV
+	LD	DE,VARS
+	LD	BC,L_VARS
+	LDIR
+OLDV:
+	LD	A,(V_SEC)
+	LD	(P_SEC),A
+	LD	A,(V_PRIM)
+	LD	(P_PRIM),A
+	LD	A,(V_BANK)
+	OR	A
+	JR	NZ,BIG
+	LD	A,5		;V: SCREEN 0-4
+	LD	(P_MODE),A
+BIG:
+	LD	A,(V_EXP)
+	OR	A
+	JR	NZ,EXPANDED
+	LD	HL,0		;not expanded: FFFFh is plain RAM,
+	LD	(P_SW1),HL	; so remove the writes to it
+	LD	(P_SW1+1),HL
+	LD	(P_SW2),HL
+	LD	(P_SW2+1),HL
+EXPANDED:
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,S2
+	LD	DE,PART2
+	LD	BC,LEN2
+	LDIR
+	LD	A,1
+	OUT	(0FEh),A
+	RET
+
+; Set the values in part 2, before it is copied or compared
+SET2:
+	LD	HL,(H_ID)
+	LD	(I_ID),HL
+	LD	A,(V_PRIM)
+	LD	E,A		;page 3 to slot 0 and back, see SLOT0
+	AND	3Fh
+	LD	D,A
+	LD	(I_S0),DE
+	LD	A,(EXPTBL)
+	OR	A
+	JP	M,SLOT0X
+	LD	HL,0		;slot 0 not expanded: remove the write
+	LD	(I_SW0),HL
+	LD	(I_SW0+1),HL
+SLOT0X:
+	LD	A,(V_BANK)
+	OR	A
+	RET	NZ
+	LD	A,3Fh		;V: 16 KB
+	LD	(I_SIZE),A
+	RET
+
+; Z = the sleeping computer is there, from this version, with or without disk keys
+CHECK:
+	CALL	SET2
+	DI
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,(PART2)
+	LD	DE,(H_ID)
+	LD	A,L
+	XOR	E
+	AND	0FEh
+	JR	NZ,CHEND
+	LD	A,H
+	CP	D
+	JR	NZ,CHEND
+	LD	HL,PART2E-PART2+S2
+	LD	DE,PART2E
+	LD	BC,P_JDISK-PART2E
+	CALL	SAME
+	JR	NZ,CHEND
+	LD	HL,P_JDISK+3-PART2+S2
+	LD	DE,P_JDISK+3
+	LD	BC,P_SIZE-P_JDISK-3
+	CALL	SAME
+CHEND:
+	LD	A,1		;keeps the flags
+	OUT	(0FEh),A
+	RET
+
+SAME:
+	LD	A,(DE)
+	INC	DE
+	CPI
+	RET	NZ
+	JP	PE,SAME
+	RET
+
+S	EQU	$
+
+	.phase	DEST
+
+PROGRAM:
+	PUSH	HL
+	LD	HL,LAST
+	LD	B,A
+	LD	A,(HL)		;the key before this one
+	LD	(HL),B
+	POP	HL
+	CP	50		;GRAPH
+	JR	NZ,PASS
+	LD	A,B
+	CP	COPY
+	JR	Z,ASK
+	CP	SWAP
+	JR	Z,ASK
+	LD	B,SWAP		;hide F1 to LASTK from the program, they would type
+	CP	LASTK+1		; their text
+	JR	NC,OLDKEY
+	CP	RETR
+	JR	NC,ASK
+	CP	53		;F1
+	JR	NZ,OLDKEY
+	LD	A,(AUTO)
+	CPL
+	LD	(AUTO),A
+PASS:
+	LD	A,B
+OLDKEY:
+	DS	5,0C9h
+
+; Remember the request. The same keys again: do not wait.
+ASK:
+	PUSH	HL
+	LD	HL,WHAT
+	CP	(HL)
+	LD	(HL),A
+	POP	HL
+	JR	NZ,PASS
+; A = SWAP, COPY this computer to the other one, or RETRieve the other one: copy
+; it to this one and keep it.
+DOIT:
+; Both computers stop and go on with the same stack frame. The BIOS calls
+; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+	LD	C,A
+	LD	A,I		;P/V = interrupts on
+	DI
+	PUSH	AF
+	XOR	A
+	LD	(WHAT),A
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(SSLOT)
+	CPL
+	PUSH	AF
+	LD	(SP_POINT),SP
+	LD	A,0
+P_SEC	EQU	$-1
+P_SW1:
+	LD	(SSLOT),A
+	LD	A,0
+P_PRIM	EQU	$-1
+	OUT	(0A8h),A
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	JP	PART2E		;C = request
+RDONE:
+	LD	A,1
+	OUT	(0FEh),A
+	LD	SP,(SP_POINT)
+	POP	AF
+P_SW2:
+	LD	(SSLOT),A
+	POP	AF
+	OUT	(0A8h),A
+	POP	AF
+	JP	PO,NOINT
+	EI
+NOINT:
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+	RET
+
+TICK:
+	LD	A,(AUTO)
+	OR	A
+	JR	Z,TICK2
+	LD	HL,(COUNT)
+	DEC	HL
+	LD	A,H
+	OR	L
+	JR	NZ,TICK1
+	LD	A,COPY
+	LD	(WHAT),A
+	LD	HL,MAXC
+TICK1:
+	LD	(COUNT),HL
+; The program waits in CHGET if nothing came since CHGET began
+TICK2:
+	LD	HL,(PUTPNT)
+	LD	DE,(WAITP)	;carry is 0 here
+	SBC	HL,DE
+	LD	HL,WHAT
+	LD	A,(HL)
+	INC	HL		;DELAY
+	JR	NZ,BUSY
+	OR	A
+	JR	Z,BUSY
+	DEC	(HL)
+	JR	NZ,OLDINT
+	CALL	DOIT
+BUSY:
+	LD	(HL),WAIT
+OLDINT:
+	DS	5,0C9h
+
+; SCREEN statement: refuse modes that need more VRAM than one computer has
+GUARD:
+	PUSH	HL
+	PUSH	AF
+	CP	','		;SCREEN ,n
+	JR	Z,GOOD
+	CALL	GETBYT
+	CP	7
+P_MODE	EQU	$-1
+	JP	NC,FCERR
+GOOD:
+	POP	AF
+	POP	HL
+	RET
+
+; Start of CHGET
+CHGE:
+	PUSH	HL
+	LD	HL,(GETPNT)
+	LD	(WAITP),HL
+	POP	HL
+OLDCHG:
+	DS	5,0C9h

@@ -1,12 +1,11 @@
-
-; Double Computer V - for machines with 64 KB of RAM and 128 KB of VRAM.
+; Double Computer 6.0 - the method for machines with 64 KB of RAM and 128 KB of VRAM.
 ; Idea by Ted Chary: keep the other computer in video memory.
 ;
 ; VRAM	00000h-07FFFh	screen of the running computer (32 KB)
 ;	08000h-0FFFFh	screen of the other computer
 ;	10000h-1FFFFh	RAM of the other computer, all 64 KB
 ;
-; The program has two parts, as in DC.MAC. The place of part 1 (F980h-FADFh) is not
+; The program has two parts, as in RAM1.MAC. The place of part 1 (F980h-FADFh) is not
 ; exchanged, so in the other computer it holds part 2. That is in video memory and
 ; cannot run there: part 2 is five overlays, loaded one after another into WINDOW.
 ;
@@ -23,31 +22,13 @@
 
 ; No memory mapper is needed. Programs that use more than 32 KB of VRAM
 ; destroy the other computer. BASIC on MSX2+ does not check the VRAM size, so
-; the SCREEN statement is guarded here. Made from version 5.0, see DC.MAC.
+; the SCREEN statement is guarded here. Up to 0.7 this was a separate program, DCV.
 
-KEY_HOOK	EQU	0FDCCh	;H.KEYC
-INT_HOOK	EQU	0FD9Ah	;H.KEYI
-CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
-PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
-GETPNT		EQU	0F3FAh	;keyboard buffer: next character
-WAIT		EQU	3	;interrupts CHGET must have waited
-RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
-SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
-GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
-FCERR		EQU	475Ah	;BASIC: Illegal function call
-MODE		EQU	0FAFCh	;bits 1-2: VRAM size
-EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
-DOSVER		EQU	0F313h	;0 = MSX-DOS 1
-RDSLT		EQU	000Ch
-RG0SAV		EQU	0F3DFh
-RG8SAV		EQU	0FFE7h
-SSLOT		EQU	0FFFFh
-DEST		EQU	0F975h
-LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
+	INCLUDE	DCDEF.MAC
+
 KEEP		EQU	0F980h	;both must be multiples of L_BUF
 TAIL		EQU	0FAE0h
 L_WIN		EQU	80
-ENASLT		EQU	0024h
 SLTTBL		EQU	0FCC5h	;slot 0 register, kept by the BIOS
 WINDOW		EQU	TAIL-L_WIN
 REQ		EQU	WINDOW-1	;used only during a swap or copy
@@ -60,73 +41,19 @@ PSGSAV		EQU	STACK
 SP_POINT	EQU	PSGSAV+16
 PPISAV		EQU	SP_POINT+2
 SLOTSAV		EQU	PPISAV+1
-MAXC		EQU	1800	;auto copy period in interrupts
-COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
-SWAP		EQU	49
-RETR		EQU	54
 
 	.z80
 
-	LD	A,(KEY_HOOK)
-	CP	0C3h
-	JR	NZ,NEW
-	LD	HL,(KEY_HOOK+1)
-	LD	DE,PROGRAM
-	OR	A
-	SBC	HL,DE
-	LD	DE,E_TWICE
-	JP	Z,FAIL
-NEW:
-	LD	A,(DOSVER)
-	OR	A
-	LD	DE,E_DOS2
-	JP	NZ,FAIL
+P0	EQU	$		;the header, see DCDEF.MAC
+	DW	PEND-P0
+	DB	0
+	DW	4400h
+	JP	CHECK
+	JP	INSTALL
+	JP	SETDISK
+	DW	PROGRAM,OLDKEY,TICK,OLDINT,CHGE,OLDCHG,GUARD,DOIT,MESS
 
-	LD	A,(EXPTBL)	;ROM version: 0 = MSX1
-	LD	HL,002Dh
-	CALL	RDSLT
-	EI
-	OR	A
-	LD	DE,E_MSX2
-	JP	Z,FAIL
-	LD	A,(MODE)
-	AND	6
-	CP	4
-	LD	DE,E_VRAM
-	JP	NZ,FAIL
-
-	CALL	OPTIONS
-
-; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
-; they must all be in that slot.
-	DI
-	IN	A,(0A8h)
-	LD	B,A
-	CALL	SPREAD
-	LD	(V_PRIM),A
-	CP	B
-	LD	DE,E_RAM
-	JP	NZ,FAIL
-	AND	3
-	LD	C,A
-	LD	B,0
-	LD	HL,EXPTBL
-	ADD	HL,BC
-	LD	A,(HL)
-	AND	80h
-	LD	(V_EXP),A
-	JR	Z,MAPPER
-	LD	A,(SSLOT)
-	CPL
-	LD	B,A
-	CALL	SPREAD
-	LD	(V_SEC),A
-	CP	B
-	LD	DE,E_RAM
-	JP	NZ,FAIL
-MAPPER:
-
-; Install
+INSTALL:
 	LD	HL,S
 	LD	DE,PROGRAM
 	LD	BC,LEN
@@ -185,152 +112,16 @@ PUT2:
 	JR	NZ,PUT2
 	LD	A,C
 	LD	(P_SUM),A
-	LD	HL,KEY_HOOK
-	LD	DE,OLDKEY
-	LD	BC,5
-	LDIR
-	LD	HL,INT_HOOK
-	LD	DE,OLDINT
-	LD	BC,5
-	LDIR
-	LD	HL,CHG_HOOK
-	LD	DE,OLDCHG
-	LD	BC,5
-	LDIR
-	CALL	NOMENU
-	LD	A,0C3h
-	LD	(KEY_HOOK),A
-	LD	(SCR_HOOK),A
-	LD	(CHG_HOOK),A
-	LD	(INT_HOOK),A
-	LD	HL,PROGRAM
-	LD	(KEY_HOOK+1),HL
-	LD	HL,TICK
-	LD	(INT_HOOK+1),HL
-	LD	HL,GUARD
-	LD	(SCR_HOOK+1),HL
-	LD	HL,CHGE
-	LD	(CHG_HOOK+1),HL
-	LD	A,(V_BANK)	;tell programs how much VRAM they have
-	OR	A
-	JR	Z,SETM
-	LD	A,2
-SETM:
-	LD	B,A
-	LD	A,(MODE)
-	AND	11111001b
-	OR	B
-	LD	(MODE),A
-
-	LD	A,COPY
-	CALL	DOIT		;computer 2 starts from here too
-	EI
-	LD	DE,MESS
-	JR	PRINT
-
-FAIL:
-	EI
-PRINT:
-	LD	C,9
-	CALL	5
-	JP	0
-
-; Arabic Yamahas show a menu in SCREEN 7 the first time BASIC says Ok. It fills
-; all 128 KB of VRAM, so it would destroy the other computer. The hook routine is
-;	EI / LD HL,next / LD (H.READ+2),HL / CALL menu ...
-; so if it looks like that, set the next address now.
-NOMENU:
-	LD	A,(RDY_HOOK)
-	CP	0F7h		;RST 30h: a routine in another slot
-	RET	NZ
-	LD	HL,(RDY_HOOK+2)
-	LD	DE,MENU
-	LD	B,8
-NM1:
-	PUSH	BC
-	PUSH	DE
-	LD	A,(RDY_HOOK+1)
-	CALL	RDSLT
-	POP	DE
-	POP	BC
-	LD	C,A
-	LD	A,(DE)
-	OR	A
-	JR	Z,NM2
-	CP	C
-	RET	NZ
-	JR	NM3
-NM2:
-	LD	A,(NEXT+1)	;collect the address, low byte first
-	LD	(NEXT),A
-	LD	A,C
-	LD	(NEXT+1),A
-NM3:
-	INC	HL
-	INC	DE
-	DJNZ	NM1
-	LD	HL,(NEXT)
-	LD	(RDY_HOOK+2),HL
+CHECK:				;R and disk keys are not possible
+SETDISK:
 	RET
 
-MENU:	DB	0FBh,21h,0,0,22h,09h,0FFh,0CDh
-NEXT:	DW	0
-
-; Copy bits 6-7 of A to every page of the slot register value
-SPREAD:
-	AND	0C0h
-	LD	C,A
-	RRCA
-	RRCA
-	OR	C
-	LD	C,A
-	RRCA
-	RRCA
-	RRCA
-	RRCA
-	OR	C
-	RET
-
-; V = 16 KB of VRAM each, faster
-OPTIONS:
-	LD	HL,80h
-	LD	B,(HL)
-	INC	B
-OP1:
-	DEC	B
-	RET	Z
-	INC	HL
-	LD	A,(HL)
-	AND	0DFh
-	CP	'V'
-	JR	NZ,OP1
-	XOR	A
-	LD	(V_BANK),A
-	JR	OP1
-
-V_PRIM:	DB	0
-V_SEC:	DB	0
-V_EXP:	DB	0
-V_BANK:	DB	1
-
-E_TWICE:
-	DB	'Double computer is already installed',0Dh,0Ah,'$'
-E_DOS2:
-	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
-E_MSX2:
-	DB	'For MSX-2 only',0Dh,0Ah,'$'
-E_VRAM:
-	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
-E_RAM:
-	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.7',0Dh,0Ah
-	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
-	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
 	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
-	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah
+	DB	' Computer 2 is in video memory.',0Dh,0Ah,'$'
 
 S	EQU	$
 
@@ -797,5 +588,7 @@ I_SIZE	EQU	P_SIZE-WINDOW+S22
 	IF	(END0 GT TAIL) OR (END1 GT TAIL) OR (END2 GT TAIL) OR (END3 GT TAIL)
 	.ERROR TOO LONG 2
 	ENDIF
+
+PEND	EQU	$
 
 	END

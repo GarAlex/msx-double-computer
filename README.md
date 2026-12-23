@@ -1,28 +1,63 @@
 # Double Computer (MSX2)
 
-A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
-128 KB of VRAM into two independent 64 KB computers, switched with GRAPH then CTRL.
+A resident MSX-DOS program that turns one MSX2 with 128 KB of video memory into two
+independent 64 KB computers, switched with GRAPH then CTRL. With 128 KB of mapped RAM the
+other computer sleeps there, with only 64 KB of RAM it sleeps in video memory.
 
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.6
+## Version 6.0
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
-- needs MSX-DOS 1, 128 KB of VRAM and a 128 KB memory mapper that holds the RAM
-  of all four pages; it finds the slot itself and explains why if it cannot run
+- needs MSX-DOS 1, 128 KB of VRAM and RAM of all four pages in one slot; it finds the slot
+  itself and explains why if it cannot run
+- one program for all: it checks the machine and installs the method that fits, see "One
+  loader, several parts"
 - lives in normal RAM at F975h, like 1.10, so no network module is needed
-- swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
+- with 128 KB of mapped RAM, it swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
 - swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
 - retrieve: GRAPH then F2, new in 5.4 and V 0.6, see "Save slot"
-- save to disk: GRAPH then F3; load: GRAPH then F4, new in 5.5 (`DC` only), see "Save
-  and load on disk"
+- save to disk: GRAPH then F3; load: GRAPH then F4, only if DC was started with a
+  file name, see "Save and load on disk"
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
 - since 5.3 and V 0.5 each computer has its own CAPS and CODE/KANA lights
+
+### One loader, several parts
+
+| Command | What is installed |
+|---|---|
+| `DC` | two computers. With 128 KB of mapped RAM in RAM, else in video memory |
+| `DC GAME.DC` | the same with disk keys, needs 128 KB of mapped RAM |
+| `DC R`, `DC R GAME.DC` | keeps the second computer after a restart, needs 128 KB of mapped RAM |
+
+Disk keys can also be added later: `DC GAME.DC` when `DC` is running. The second computer
+stays as it is. To remove them, restart and use `DC R`. `V` can be added to any of these.
+`DCV.COM` always uses video memory, so it leaves the mapper alone.
+
+The sources are separate too, so that new functions do not get mixed with old ones. The
+`.COM` file is the loader (`DC.MAC`) followed by the parts, each assembled as a program of its
+own. The loader examines the machine, takes the first part that fits and calls it through a
+header, which is described in `DCDEF.MAC`:
+
+| Part | Sources | Method |
+|---|---|---|
+| `RAMP.MAC` | `RAM1`, `RAM2`, `RAM3` | mapped RAM |
+| `RAMD.MAC` | the same with `DISK1` and `DISK2` in between | mapped RAM with disk keys |
+| `VID.MAC` | | video memory |
+
+A new method, for example for MSX1 with a memory mapper or for more than two computers, is
+a new part and one more line in `tools/build.py`. If it needs a check that does not exist yet, that
+goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
+machines with less than 128 KB of video memory.
+
+Free bytes in the resident program: 166 in part 1 and 40 in part 2 without disk keys, 6 and
+0 with them. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
+more memory without disk keys, but there is room for other functions.
 
 ### Save slot
 
@@ -34,7 +69,8 @@ the other one.
 
 ### Save and load on disk
 
-Since version 5.5, `DC` only. Give a file name at the start, or later to change it:
+Since version 5.5, with 128 KB of mapped RAM only. Give a file name at the start, or later to
+add the disk keys or change the file:
 
     DC GAME.DC
     DC R GAME.DC
@@ -82,8 +118,7 @@ setting for both computers.
 The program used to sit twice in memory, once in each computer, and the copy in the
 sleeping one did nothing. Idea by Ted Chary: use it. Since 5.4 that place is not exchanged
 and holds a second part with different code, which runs there in page 2 while it does the
-swap. In 5.4 part 1 had 159 free bytes and part 2 had 64; 5.3 had 4 in all. The disk keys
-and the slot 0 setting use nearly all of that: in 5.6, 6 bytes and 1 byte are left. The two small
+swap. In 5.4 part 1 had 159 free bytes and part 2 had 64; 5.3 had 4 in all. The two small
 system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX a swap
 takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
@@ -127,19 +162,19 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4 to 5.6, V 0.6 and V 0.7 are tested
+light is right on the real machine now. 5.4 to 6.0, V 0.6 and V 0.7 are tested
 only in openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 
-## Double Computer V
+## In video memory
 
-`DCV.MAC` is for MSX2 and MSX2+ machines with only 64 KB of RAM and 128 KB of video
+`VID.MAC`, up to V 0.7 a separate program called Double Computer V (`DCV.MAC`), is for MSX2 and MSX2+ machines with only 64 KB of RAM and 128 KB of video
 memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
 its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 
-- Same keys as `DC`. A swap takes 2.8 seconds, or 2.2 with `DCV V` (16 KB of video
+- Same keys, but no disk keys and no `R`. A swap takes 2.8 seconds, or 2.2 with `DCV V` (16 KB of video
   memory each), a copy 1.3 and a retrieve 1.7, measured in openMSX.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
@@ -147,11 +182,11 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - BASIC's SCREEN statement refuses the modes that do not fit: 7 and up, or 5 and up with
   `V`. BASIC on MSX2+ does not check this itself. Machine-code programs that set the
   mode, and SET PAGE in SCREEN 5 and 6, are not checked.
-- `DC` has the same guard since 5.1: 7 and up, or 5 and up with `V`.
-- Build it with `tools/build.py DCV.MAC build/DCV.COM`.
+- The RAM method has the same guard since 5.1: 7 and up, or 5 and up with `V`.
 
 Status: 0.2 added the SCREEN guard, 0.3 the waiting swap, 0.4 skips the Arabic menu,
-0.5 keeps the keyboard lights, 0.6 has two parts and retrieve, 0.7 has the slot 0 setting. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+0.5 keeps the keyboard lights, 0.6 has two parts and retrieve, 0.7 has the slot 0 setting. Its
+resident code is the same in 6.0. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -191,10 +226,9 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 5.6 and V 0.7 on a real machine
-- One program for both: it checks the machine and installs the method that fits
+- Test 6.0 on a real machine
 - Auto copy waits until the program waits for a key, so in most games it never happens
-- Save and load in `DCV` too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
+- Save and load with the video memory method too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
   there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
   too, so it needs at least 144 KB, in practice 256 KB
@@ -203,16 +237,17 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.6 and V 0.7, ready to copy to a disk
-- `DC.MAC`: the source, converted to UTF-8 with LF line endings
+- `bin/DC.COM`, `bin/DCV.COM`: compiled version 6.0, ready to copy to a disk
+- `*.MAC`: the sources, in UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.6 on simulated memory layouts
+- `tools/test_slots.py`: runs version 6.0 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/test_disk.py`: tests save and load in openMSX with real disk images: restart, wrong
-  disk, no disk, write protection, disk removed halfway, full and fragmented disks
+  disk, no disk, write protection, disk removed halfway, full and fragmented disks, disk keys
+  added later
 - `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

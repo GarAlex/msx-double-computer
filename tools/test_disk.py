@@ -62,7 +62,9 @@ def run(name,machine,disk,steps,opt=''):
         return err,log,out,scr
     finally:shutil.rmtree(d)
 def same(a,b): # page 4 holds part 2, its variables and stack change while it runs
-    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x16F<=i<0x13AED]
+    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x170<=i<0x13AED]
+def same2(a,b): # as same, but part 2 may be another one
+    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975<=i<0x13AED]
 sq=lambda s:re.sub(r'\s+','',s or '')
 val=lambda s:(re.findall(r'<\s*(-?\d+)\s*>',s or '') or [None])[-1]
 def files():return [(n,read(os.path.join(os.environ['DOSDIR'],n))) for n in('MSXDOS.SYS','COMMAND.COM')]+[('DC.COM',read(here+'/../build/DC.COM'))]
@@ -80,21 +82,21 @@ def full(a): # save, load, restart, load again
     want('=done' in log,'did not finish '+err[-300:])
     if bad:return name,bad
     X=lambda n:(find(o[n+'.dsk'],'GAME.DC') or (0,b''))[1]
-    want('version5.6' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
+    want('version6.0' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
     want(o['new.dsk'][14*512:14*512+len(files()[0][1])]==files()[0][1],'other files on the disk')
     want('=busy1 1' in log and '=busy2 0' in log,'screen off only while saving')
     want(same(X('saved'),o['saved.mem']) and not same(X('saved'),X('new')),'the file holds the other computer');want(X('other')==X('saved'),'nothing is written without a save')
     want(not same(o['other.mem'],o['saved.mem']),'test: the other computer was changed');want(same(o['loaded.mem'],X('saved')),'load');want(o['loaded.dsk']==o['saved.dsk'],'load does not write')
     want(val(s.get('kept'))=='33','load leaves this computer alone: %s'%val(s.get('kept')));want(val(s.get('retr'))=='31','retrieve after load: %s'%val(s.get('retr')))
     want(same(X('game'),o['game.mem']),'save from a program that does not wait for keys');want(o['dead.run'][:6144]!=o['game.run'][:6144] or o['dead.run'][8192:14336]!=o['game.run'][8192:14336],'test: the picture was changed')
-    want('version5.6' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
+    want('version6.0' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
     want(o['back.run'][:16384]==o['game.run'][:16384],'the picture after a restart');want('NEWDAY' in sq(s.get('dos')),'back in DOS');want('GAMEDC' in sq(s.get('dir')),'DIR afterwards')
     return name,bad
 def trouble(a): # disks that must not be touched
     name,machine=a;bad=[]
     def want(c,x):
         if not c:bad.append(x)
-    f=files();steps=[(5,'say DC'),(9,'scr start'),(0,SAVE),(6,'sleep nofile'),(0,LOAD),(6,'sleep nofile2'),(0,'say {DC GAME.DC}'),(30,'scr set'),(0,'sleep set'),
+    f=files();steps=[(5,'say DC'),(9,'scr start'),(0,SAVE),(6,'sleep nofile'),(0,LOAD),(6,'sleep nofile2'),(0,'type "\\r\\r"'),(6,'say {DC GAME.DC}'),(30,'scr set'),(0,'sleep set'),
      (0,'diska "@D@/b.dsk"'),(1,SAVE),(9,LOAD),(9,'sleep wrong'),(0,'diska eject'),(1,SAVE),(12,LOAD),(12,'sleep none'),(0,'say {REM ALIVE}'),(3,'scr alive'),
      (0,'diska "@D@/a.dsk"'),(1,'say {DC DC.COM}'),(8,'scr foreign'),(0,'say {DC TWO.DC}'),(30,'scr two'),(0,'sleep two'),(0,'say {DC GAME.DC}'),(8,'scr one'),(0,COPYK),(8,SAVE),(30,'sleep one'),(0,'fin')]
     err,log,o,s=run(name,machine,image(f),steps)
@@ -102,11 +104,29 @@ def trouble(a): # disks that must not be touched
     if bad:return name,bad
     b=image([('OTHER.TXT',bytes(range(256))*2000)],boot=False);a=image(f)
     want(o['nofile.dsk']==a and o['nofile2.dsk']==a and same(o['nofile.mem'],o['nofile2.mem']),'hotkeys without a file do nothing')
-    want('Fileisset' in sq(s.get('set')) and find(o['set.dsk'],'GAME.DC'),'set a file when installed')
+    want('version6.0' in sq(s.get('set')) and find(o['set.dsk'],'GAME.DC'),'set a file when installed')
     want(o['b.dsk']==b,'the wrong disk was written');want(same(o['wrong.mem'],o['set.mem']),'the wrong disk changed the other computer');want(same(o['none.mem'],o['set.mem']),'no disk changed the other computer');want('ALIVE' in sq(s.get('alive')),'DOS goes on')
     want('notfromthisversion' in sq(s.get('foreign')) and find(o['two.dsk'],'DC.COM')[1]==f[2][1],'a foreign file is refused')
     want('Fileisset' in sq(s.get('two')) and find(o['two.dsk'],'TWO.DC') and find(o['two.dsk'],'GAME.DC')==find(o['set.dsk'],'GAME.DC'),'second file')
     want(o['one.dsk']!=o['two.dsk'] and find(o['one.dsk'],'TWO.DC')==find(o['two.dsk'],'TWO.DC'),'back to the first file');return name,bad
+def later(a): # start without disk keys, add them later: computer 2 stays, and its hooks still work. Then a restart with R, without and with them
+    name,machine,opt=a;bad=[]
+    def want(c,x):
+        if not c:bad.append(x)
+    A='say {?"<";A;">"}';w=20 if machine=='ax' else 14
+    steps=[(5,'say {DC%s}'%opt),(9,'scr start'),(0,SWAPK),(8,'say BASIC'),(12,'say A=22'),(2,SWAPK),(8,'sleep before'),(0,'say {DC GAME.DC}'),(30,'scr set'),(0,'sleep after'),
+     (0,SWAPK),(8,A),(3,'scr two'),(0,'say A=23'),(2,SAVE),(25,'sleep dos'),(0,SWAPK),(8,'say DIR'),(6,'scr dir'),(0,SAVE),(25,'sleep two'),(0,'say {DC NEXT.DC}'),(30,'scr next'),(0,'sleep next'),
+     (0,'reset'),(w,'type "\\r"'),(5,'say {DC R%s}'%opt),(9,'scr r'),(0,'sleep r'),(0,SWAPK),(8,A),(3,'scr r2'),(0,'say A=24'),(2,SWAPK),(8,'say {DC GAME.DC}'),(12,'scr r3'),(0,LOAD),(25,RETR),(8,A),(3,'scr r4'),(0,'fin')]
+    err,log,o,s=run(name,machine,image(files()),steps)
+    want('=done' in log,'did not finish '+err[-300:])
+    if bad:return name,bad
+    X=lambda n,f='GAME.DC':(find(o[n+'.dsk'],f) or (0,b''))[1]
+    want('version6.0' in sq(s.get('start')) and '<F3>' not in sq(s.get('start')),'start without disk keys');want('<F3>' in sq(s.get('set')),'disk keys added')
+    want(same2(o['before.mem'],o['after.mem']),'adding the disk keys changed computer 2');want(same(X('after'),o['after.mem']),'new file')
+    want(val(s.get('two'))=='22','computer 2 goes on');want(same(X('dos'),o['dos.mem']) and not same(X('dos'),X('after')),'save from computer 2');want('GAMEDC' in sq(s.get('dir')),'computer 1 goes on')
+    want(same(X('two'),o['two.mem']),'save from computer 1');want('Fileisset' in sq(s.get('next')) and same(X('next','NEXT.DC'),o['next.mem']) and X('next')==X('two'),'another file')
+    want('version6.0' in sq(s.get('r')) and '<F3>' not in sq(s.get('r')) and same2(o['r.mem'],o['next.mem']),'R without disk keys keeps computer 2');want(val(s.get('r2'))=='23','computer 2 after R: %s'%val(s.get('r2')))
+    want('<F3>' in sq(s.get('r3')),'disk keys after R');want(val(s.get('r4'))=='23','load after R: %s'%val(s.get('r4')));return name,bad
 def refuse(a): # not enough space, or not in one piece
     name,machine,busy,text=a;bad=[];f=files();disk=image(f,busy)
     err,log,o,s=run(name,machine,disk,[(5,'say {DC GAME.DC}'),(20,'scr start'),(0,'sleep end'),(0,'say DIR'),(6,'scr dir'),(0,'fin')])
@@ -114,7 +134,7 @@ def refuse(a): # not enough space, or not in one piece
     if sq(text) not in sq(s.get('start')):bad.append('message')
     if find(o['end.dsk'],'GAME.DC'):bad.append('the file was left on the disk')
     if o['end.dsk'][512:7*512]!=disk[512:7*512]:bad.append('the FAT was changed')
-    if 'version5.6' in sq(s.get('start')):bad.append('installed anyway')
+    if 'version6.0' in sq(s.get('start')):bad.append('installed anyway')
     return name,bad
 def protect(a): # write-protected: waits, CTRL+STOP gives up, nothing is lost
     name,machine=a;bad=[]
@@ -135,7 +155,7 @@ def removed(a): # the disk is taken out in the middle of a save and of a load, a
     return name,bad
 def version(a): # a file of another version, or made with the V option: refused, and not changed
     name,machine=a;bad=[]
-    x=bytearray(SIZE);x[0x13975:0x13977]=b'\xD5D';disk=image(files()+[('V.DC',bytes(x))])
+    x=bytearray(SIZE);x[0x13975:0x13977]=b'\xE1D';disk=image(files()+[('V.DC',bytes(x))])
     err,log,o,s=run(name,machine,disk,[(5,'say {DC V.DC}'),(12,'scr start'),(0,'say DC'),(9,'say {DC V.DC}'),(9,'scr later'),(0,SAVE),(9,'sleep end'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
     if 'notfromthisversion' not in sq(s.get('start')) or 'notfromthisversion' not in sq(s.get('later')).split('V.DC')[-1]:bad.append('message')
@@ -144,9 +164,9 @@ def version(a): # a file of another version, or made with the V option: refused,
 if __name__=='__main__':
     flt=[x for x in sys.argv[1:] if x!='-v'];ax=os.path.exists(os.path.join(t.roms,'ax350ii_arabic.rom'));used=sum((len(b)+1023)//1024 for n,b in files())
     J=[(full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
-     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),
+     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
      (refuse,('Fragmented disk','phil',range(60,714,60),'not in one piece')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
-    if ax:J+=[(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax'))]
+    if ax:J+=[(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax'))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0
     with ThreadPoolExecutor(4) as ex:
         for name,bad in ex.map(lambda j:j[0](j[1]),J):n+=bool(bad);print('FAIL' if bad else 'ok  ',name,'; '.join(bad),flush=True)

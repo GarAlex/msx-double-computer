@@ -1,0 +1,125 @@
+; Double Computer 6.0 - disk keys for the RAM method: in part 1
+;
+; Save and load work on the sleeping computer and write sectors directly, like 4.2,
+; so DOS may be busy or gone. The file is prepared before (DC NAME.EXT): 128 KB in one
+; piece. It has 8 blocks of 16 KB: VRAM of the sleeping computer, then its mapper
+; pages 4 to 7. Part 2 is in page 4, so a file always has the ID of the version that
+; made it at SIGPOS. That is checked before anything is read or written: another
+; disk is never touched.
+
+BREAKX		EQU	00B7h	;carry: CTRL+STOP is pressed
+DSKIO		EQU	4010h
+SECBUF		EQU	0F34Dh	;pointer to a sector buffer of the disk ROM
+SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file
+
+; Save or load, called from part 2. Screen and its interrupts off, disk ROM in page 1,
+; BIOS in page 0. On to DISK in part 2 if this is our disk.
+DISKON:
+	LD	SP,PSGSAV
+	XOR	A
+	LD	C,1
+	CALL	VDP
+	LD	A,0
+P_DA8	EQU	$-1
+	OUT	(0A8h),A
+	LD	A,0
+P_DSLOT	EQU	$-1
+	LD	H,40h
+	CALL	ENASLT
+	LD	HL,0
+P_SECB	EQU	$-2
+	LD	DE,0
+P_SIGSEC EQU	$-2
+	LD	B,1
+	OR	A
+	CALL	IO
+	JP	C,DISKE
+	LD	HL,(0)
+P_SIGA	EQU	$-2
+	LD	DE,0
+P_ID	EQU	$-2
+	SBC	HL,DE
+	JP	NZ,DISKE
+	LD	A,(REQ)
+	LD	B,A
+	LD	C,0
+	JP	DISK
+
+; Block A of the file from memory (carry) or to memory. An error is tried again until it works
+; or CTRL+STOP is pressed: carry. BC is kept, here and in VMEM.
+XFER:
+	PUSH	BC
+XF0:
+	PUSH	AF
+	LD	L,A
+	CP	4
+	JR	NC,XF1
+	LD	A,7		;VRAM goes through page 7
+XF1:
+	OUT	(0FEh),A
+	LD	A,L		;HL = 32 * block
+	RRCA
+	RRCA
+	RRCA
+	LD	L,A
+	LD	H,0
+	LD	DE,0
+P_START	EQU	$-2
+	ADD	HL,DE
+	EX	DE,HL
+	POP	AF
+	PUSH	AF
+	LD	HL,8000h
+	LD	B,32
+	CALL	IO
+	JR	NC,XF2
+	CALL	BREAKX
+	JR	C,XF2
+	POP	AF
+	JR	XF0
+XF2:
+	POP	BC
+BACK:
+	POP	BC
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	RET
+
+IO:
+	LD	C,0F9h
+P_MEDIA	EQU	$-1
+	LD	A,0
+P_DRV	EQU	$-1
+	JP	DSKIO
+
+; Block C = 0 to 3: that part of the other screen to (carry) or from page 7
+VMEM:
+	BIT	2,C
+	RET	NZ
+	PUSH	BC
+	LD	A,C
+	SET	2,A
+	OUT	(99h),A
+	LD	A,8Eh
+	OUT	(99h),A
+	LD	A,7
+	OUT	(0FEh),A
+	SBC	A,A
+	INC	A
+	LD	D,A		;0: read VRAM, 1: write
+	ADD	A,0B2h
+	LD	(VOP+1),A	;INIR or OTIR
+	XOR	A
+	OUT	(99h),A
+	LD	A,D
+	RRCA
+	RRCA
+	OUT	(99h),A
+	LD	HL,8000h
+	LD	BC,98h
+	LD	D,64
+VOP:
+	INIR
+	DEC	D
+	JR	NZ,VOP
+	JR	BACK

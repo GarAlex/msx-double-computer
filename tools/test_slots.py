@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Run DC.MAC on simulated MSX memory layouts.
+"""Run Double Computer on simulated MSX memory layouts.
 usage: M80=/path/to/M80.COM tools/test_slots.py
 Slots, mapper, VRAM, VDP registers and PSG are modelled; there is no real BIOS
 or disk ROM, so this does not replace a test on openMSX or a real machine."""
-import os,random,re,subprocess,sys,tempfile,shutil
+import os,random,re,sys
 from concurrent.futures import ProcessPoolExecutor
-here=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,here)
+here=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,here);sys.dont_write_bytecode=True
+import build
 # name: RAM slot, expanded slots, RAM KB, options
 OK={'Yamaha-like 3-2':((3,2),{3},128,{}),'RAM 3-0, slot 0 expanded':((3,0),{0,3},128,{}),
  'RAM 3-3':((3,3),{3},256,{}),'RAM 0-2':((0,2),{0},128,{}),'RAM 3, not expanded':((3,0),set(),128,{}),
  'RAM in cartridge slot 1':((1,0),{0,3},512,{}),'RAM 2-1, 16 KB VRAM option':((2,1),{2,3},128,{'tail':' V'})}
-BAD={'64 KB mapper':((3,2),{3},64,{},'mapped RAM'),'RAM without mapper':((3,0),{3},64,{'nomap':1},'mapped RAM'),
+# too little RAM for the RAM method: the loader takes the video memory method, but not with R
+VID={'64 KB mapper':((3,2),{3},64,{}),'RAM without mapper':((3,0),{3},64,{'nomap':1}),'RAM 2 without mapper':((2,0),set(),64,{'nomap':1})}
+BAD={'64 KB mapper, R':((3,2),{3},64,{'tail':' R'},'mapped RAM'),
  'MSX1':((3,2),{3},128,{'rom':0},'MSX-2'),'64 KB VRAM':((3,2),{3},128,{'mode':2},'video memory'),
  'MSX-DOS 2':((3,2),{3},256,{'dos':0x22},'MSX-DOS 1'),'R with no second computer':((3,2),{3},128,{'tail':' R'},'No second')}
 
@@ -90,16 +93,22 @@ def run(a):
     text=''.join(out)
     if len(cfg)>4:
         if cfg[4] not in text:return name,'wrong message: '+text
-        ds=sum(x!=y for p,q in zip(before,m.seg) for x,y in zip(p,q))
-        if 'R' not in o.get('tail','') and ds>40:return name,'memory changed: %d bytes'%ds
+        ds=sum(x!=y for i,(p,q) in enumerate(zip(before,m.seg)) for j,(x,y) in enumerate(zip(p,q)) if i!=3 or j<0x100) # not the loader's own memory
+        if ds>40:return name,'memory changed: %d bytes'%ds
         if m[0xFDCC]!=0xC9:return name,'hook installed'
+        return name,None
+    if sy is None:
+        R=m.vram;ram=b''.join(bytes(m.seg[(3-i)%m.n]) for i in range(4))
+        d=[i for i in range(65536) if R[65536+i]!=ram[i] and not(0xF975<=i<0xFBA6 or 0x2F00<=i<0x3000 or 0xEF00<=i<0xF000 or i==65535)]
+        if 'version 6.0' not in text or 'in video memory' not in text or m[0xFDCC]!=0xC3:return name,'not installed: '+text
+        if d or R[:32768]!=R[32768:65536]:return name,'copy: %d bytes from %04X'%(len(d),d[0] if d else 0)
         return name,None
     err=[]
     def want(c,t):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.6' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 6.0' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -172,26 +181,23 @@ def run(a):
             poke(0x3975+0xC000,*[0]*384);poke(0xFAFC,0x8D);poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);poke(0x80,2,32,82,13);poke(0x100,*com)
             k=other();out.clear();z80.SP=0xEFF0;z80.PC=0x100;go({0});t=''.join(out)
             if bad:want('No second' in t and m[0xFDCC]==0xC9 and other()==k,'R with a damaged second computer');continue
-            want('version 5.6' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
+            want('version 6.0' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')
     return name,'; '.join(err) or None
 
+def symbols(prn):
+    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?(?:C\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','PART2')}
+    for k in('TOP','TOP2'):sy[k]=int(re.search(r'^\s+([0-9A-F]{4})\s+(?:C\s+)?%s\s+EQU\s'%k,prn,re.M)[1],16)
+    return sy
 def main():
-    m80=os.environ.get('M80') or sys.exit('Set M80=/path/to/M80.COM')
-    with tempfile.TemporaryDirectory() as d:
-        shutil.copyfile(m80,d+'/M80.COM')
-        t=open(os.path.join(here,'..','DC.MAC'),encoding='utf-8').read()
-        open(d+'/SRC.MAC','wb').write(t.replace('\n','\r\n').encode('koi8-r')+b'\x1a')
-        p=subprocess.run([sys.executable,here+'/cpm.py',d,'M80.COM','SRC,SRC=SRC'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
-        if 'No Fatal error' not in p.stdout:sys.exit(p.stdout+p.stderr)
-        subprocess.run([sys.executable,here+'/rel.py',d+'/SRC.REL',d+'/o'],check=True)
-        com=open(d+'/o','rb').read();prn=open(d+'/SRC.PRN',encoding='latin1').read()
-    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','PART2')}
-    for k in('TOP','TOP2'):sy[k]=int(re.search(r'^\s+([0-9A-F]{4})\s+%s\s+EQU\s'%k,prn,re.M)[1],16)
-    print('%d bytes; part 1: %d of 376 bytes, part 2: %d of 368'%(len(com),sy['TOP']-0xF975,sy['TOP2']-sy['PART2']))
-    jobs=[(k,v,com,sy) for k,v in {**OK,**BAD}.items()];bad=0
+    com,lst,part=build.double_computer();sy={n:symbols(lst[n]) for n in('RAMP','RAMD')}
+    for n,y in sy.items():print('%s: part 1: %d of 376 bytes, part 2: %d of 368'%(n,y['TOP']-0xF975,y['TOP2']-y['PART2']))
+    # there is no disk here, so the part with disk keys is made to look like the one without: only swap, copy and retrieve
+    d=bytearray(part['RAMD']);d[2]&=~2;loader=com['DC.COM'][:-2-sum(map(len,part.values()))]
+    jobs=[(k,v,com['DC.COM'],sy['RAMP']) for k,v in {**OK,**BAD}.items()]+[(k+', video memory',v,com['DC.COM'],None) for k,v in VID.items()]
+    jobs+=[(k+', with disk keys',v,loader+bytes(d)+b'\0\0',sy['RAMD']) for k,v in OK.items()];bad=0
     with ProcessPoolExecutor(min(6,os.cpu_count() or 2)) as ex:
         for n,e in ex.map(run,jobs):
             bad+=bool(e);print('FAIL' if e else 'ok  ',n,'- '+e if e else '',flush=True)

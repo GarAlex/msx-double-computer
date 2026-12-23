@@ -1,6 +1,6 @@
-# tiny MS-REL -> COM linker (single module, code segment at 100h), used as cross-check
+# tiny MS-REL -> COM linker (single module, code segment at 100h or at the given address, in hex)
 import sys
-b=open(sys.argv[1],'rb').read();pos=0
+b=open(sys.argv[1],'rb').read();pos=0;base=int(sys.argv[3],16) if len(sys.argv)>3 else 0x100
 def g(n):
     global pos
     v=0
@@ -14,7 +14,7 @@ while 1:
     else:
         t=g(2)
         if t:
-            v=w16()+(256 if t in(1,2) else 0);out[pc]=v&255;out[pc+1]=v>>8;pc+=2
+            v=w16()+(base if t in(1,2) else 0);out[pc]=v&255;out[pc+1]=v>>8;pc+=2
         else:
             c=g(4)
             if 5<=c<=15 and c!=15:

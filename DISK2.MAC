@@ -1,0 +1,32 @@
+; Double Computer 6.0 - disk keys for the RAM method: in part 2
+
+; Save or load. Block 4 is part 2 itself with its variables, so the request
+; is in B, bit 0: save. When saving, page 7 is written first, because the
+; screen goes through it; at the end it is always read back.
+DISK:
+	RRCA			;A = B, C = 0
+	LD	A,7
+	CALL	C,XFER
+	JR	C,DISKE
+DLOOP:
+	LD	A,B
+	RRCA
+	CALL	C,VMEM
+	LD	A,C
+	CP	7
+	JR	Z,DREAD		;no carry
+	LD	A,B
+	RRCA
+	LD	A,C
+DREAD:
+	CALL	XFER
+	JR	C,DISKE
+	LD	A,B
+	RRCA
+	CALL	NC,VMEM
+	INC	C
+	BIT	3,C
+	JR	Z,DLOOP
+DISKE:
+	DI			;the disk ROM may leave them on
+	JP	RESTO

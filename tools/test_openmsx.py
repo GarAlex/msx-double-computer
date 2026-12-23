@@ -17,7 +17,7 @@ com=read('DC.COM')
 BIOS='6103b39f1e38d1aa2d84b1c3219c44f1abb5436e';SUB='5c1f9c7fb655e43d38e5dd1fcc6b942b2ff68b02'
 # name: (RAM slot, sub-ROM slot, RAM KB)
 CASES={'3-2 as in the NMS 8250':('3-2','3-0',128),'3-3 as in the Sony HB-F700':('3-3','3-0',256),'3-1 as in the Sony HB-F900':('3-1','3-0',256),
- '3-0':('3-0','3-1',128),'2, not expanded':('2','3-0',128),'1-2, expanded cartridge slot':('1-2','3-0',512),'3-2, only 64 KB':('3-2','3-0',64)}
+ '3-0':('3-0','3-1',128),'2, not expanded':('2','3-0',128),'1-2, expanded cartridge slot':('1-2','3-0',512),'3-2, only 64 KB':('3-2','3-0',64),'2, no mapper':('2','3-0',0)}
 DOS={'MSX-DOS session, RAM 3-2, disk 3-3':('3-2','3-0',128,'3-3','session')}
 SHELL={'MSX-DOS, RAM 3-2, disk 3-3':('3-2','3-0',128,'3-3','shell'),'MSX-DOS, RAM 3-3, disk 3-1':('3-3','3-0',256,'3-1','shell'),
  'MSX-DOS, RAM 3-1, disk 3-2':('3-1','3-0',256,'3-2','shell'),'MSX-DOS, RAM 2 not expanded, disk 3-1':('2','3-0',128,'3-1','shell')}
@@ -132,7 +132,7 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.7' if v else 'version5.6'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version6.0'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
@@ -150,7 +150,7 @@ def run(it):
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS}.get(kind,XSTEPS if kind=='damage' else STEPS if kb==64 and not v else STEPS[:-1]+RSTEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS}.get(kind,XSTEPS if kind=='damage' else STEPS[:-1]+RSTEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
         try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
@@ -186,7 +186,7 @@ def run(it):
         want('SECOND' in sq('dir2') and 'COMMANDCOM' in sq('dir2'),'DIR on computer 2')
         want('FIRST' in sq('one') and 'SECOND' not in sq('one'),'back to computer 1');want('NEWCOM' in sq('dir1'),'computer 1 sees the new file')
         want('alreadyinstalled' in sq('again'),'second start refused');return name,bad
-    if kb==64 and not v:want('mapped RAM' in s.get('start',''),'no refusal message');want('=vars 201' in log,'hook installed');return name,bad
+    want(('invideomemory' in sq('start'))==(v or kb<128),'the method fits the machine')
     want(ver in sq('start'),'start message');want(ver in sq('swap1') and 'A=1' not in s.get('swap1',''),'computer 2 starts')
     for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('auto','9'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
     for n,x in (('retr1','31'),('retr2','31'),('game','41')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))

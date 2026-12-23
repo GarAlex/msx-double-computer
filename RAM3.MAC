@@ -1,0 +1,24 @@
+; Double Computer 6.0 - 128 KB of mapped RAM: end of part 2 and checks
+
+TOP2	EQU	$
+
+; Used only while part 2 runs
+STACK2	EQU	VARS-4000h	;down from here
+L_STACK	EQU	6
+REQ	EQU	STACK2-L_STACK-2
+AUTO2	EQU	REQ+1
+
+	.dephase
+
+LEN2	EQU	$-S2
+I_SIZE	EQU	P_SIZE-PART2+S2
+I_ID	EQU	S2
+I_S0	EQU	P_S0-PART2+S2
+I_SW0	EQU	P_SW0-PART2+S2
+
+	IF	TOP GT VARS
+	.ERROR TOO LONG
+	ENDIF
+	IF	TOP2 GT REQ
+	.ERROR TOO LONG 2
+	ENDIF

@@ -1,0 +1,228 @@
+; Double Computer 6.0 - 128 KB of mapped RAM: end of part 1, variables and part 2
+
+TOP	EQU	$
+
+	.dephase
+
+LEN	EQU	$-S
+SV	EQU	$
+
+	.phase	VARS
+
+LAST:	DB	0
+AUTO:	DB	0
+COUNT:	DW	MAXC
+WHAT:	DB	0
+DELAY:	DB	WAIT
+WAITP:	DW	0
+
+	.dephase
+
+S2	EQU	$
+
+; Part 2. It runs in page 2, from the sleeping computer's memory. Interrupts are off
+; and all pages are RAM. Its variables and stack are not exchanged.
+	.phase	DEST-4000h
+
+PART2:
+	DW	IDWORD
+PART2E:
+	LD	SP,STACK2
+	LD	A,C
+	LD	(REQ),A
+	CALL	SLOT0
+	LD	A,(SSLOT)
+	OUT	(C),E
+	CPL
+	LD	(SLTSAV),A
+	IN	A,(0AAh)	;CAPS light
+	LD	(PPISAV),A
+	LD	HL,PSGSAV
+	LD	BC,10A2h	;all 16: the CODE light is in register 15
+PSG1:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	INI
+	JR	NZ,PSG1
+	LD	A,(REQ)
+	CP	SAVE
+P_JDISK:
+	JP	NC,ONDISK
+	LD	A,(AUTO)
+	LD	(AUTO2),A
+
+	LD	E,3
+RLOOP:
+	LD	A,E
+	OUT	(0FCh),A
+	ADD	A,4
+	OUT	(0FDh),A
+	LD	HL,0
+	LD	BC,4000h
+	LD	A,E
+	OR	A
+	JR	NZ,RLAST
+	LD	BC,DEST-0C000h	;page 3: leave out the program
+	CALL	MOVE
+	LD	HL,VARS-0C000h
+	LD	BC,0-VARS
+RLAST:
+	CALL	MOVE
+	DEC	E
+	JP	P,RLOOP
+
+	CALL	ISSWAP
+	JR	Z,RPAGES
+	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
+	LD	(AUTO),A
+	JR	NC,RPAGES
+	XOR	A		;copy: auto copy stays with this computer only
+	LD	(AUTO-8000h),A
+RPAGES:
+	LD	A,3
+	OUT	(0FCh),A
+	DEC	A
+	OUT	(0FDh),A
+	LD	A,(SLTSAV)	;of the computer that goes on
+	CALL	SLOT0
+P_SW0:
+	LD	(SSLOT),A
+	OUT	(C),E
+
+	XOR	A		;screen off
+	LD	C,1
+	CALL	VDP
+	CALL	ISSWAP
+	LD	A,4
+	JR	NC,FROM
+	XOR	A
+FROM:
+	LD	(SOURCE),A	;0: this screen, 4: the other one
+	LD	DE,10000h-L_BUF	;64 KB, from the end down
+P_SIZE	EQU	$-1
+VLOOP:
+	LD	HL,BUF
+	LD	A,(SOURCE)
+	LD	B,A
+	LD	C,0
+	CALL	VREAD
+	CALL	ISSWAP
+	LD	BC,0
+	CALL	Z,VREAD
+	LD	L,BUF AND 0FFh	;H has not changed
+	LD	A,(SOURCE)
+	XOR	4
+	LD	B,A
+	LD	C,40h
+	CALL	VWRITE
+	CALL	ISSWAP
+	LD	BC,440h
+	CALL	Z,VWRITE
+	LD	HL,-L_BUF
+	ADD	HL,DE
+	EX	DE,HL
+	JR	C,VLOOP
+
+RESTO:
+	LD	HL,RG0SAV
+	LD	BC,24*256
+REGS:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	LD	A,C
+	CP	8
+	JR	NZ,REGS1
+	LD	HL,RG8SAV
+REGS1:
+	DJNZ	REGS
+
+	LD	HL,PSGSAV
+	LD	BC,10A1h
+PSG2:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	OUTI
+	JR	NZ,PSG2
+	LD	A,(PPISAV)
+	OUT	(0AAh),A
+	JP	RDONE
+
+ISSWAP:
+	LD	A,(REQ)
+	CP	SWAP
+	RET
+
+; Page 3 to slot 0, to reach its secondary slot register. The Yamaha AX350II has a part
+; of its BASIC in slot 0-1, so each computer needs its own setting. This works only from
+; page 2, with the stack there. OUT (C),E ends it.
+SLOT0:
+	LD	DE,0
+P_S0	EQU	$-2
+	LD	C,0A8h
+	OUT	(C),D
+	RET
+
+; Exchange or copy BC bytes at HL, a window in page 0 on this computer, with the
+; same place in page 1, the other computer
+MOVE:
+	PUSH	DE
+	LD	D,H
+	LD	E,L
+	SET	6,D
+	CALL	ISSWAP
+	JR	Z,MSWAP
+	JR	C,MCOPY
+	EX	DE,HL
+MCOPY:
+	LDIR
+	POP	DE
+	RET
+MSWAP:
+	LD	A,(DE)
+	LDI
+	DEC	HL
+	LD	(HL),A
+	INC	HL
+	JP	PE,MSWAP
+	POP	DE
+	RET
+
+VREAD:
+	CALL	ADDR
+	INIR
+	RET
+VWRITE:
+	CALL	ADDR
+	OTIR
+	RET
+
+; VRAM address: DE + 16 KB * B, C = 40h to write
+; B = 0: running screen, 4: other screen
+ADDR:
+	LD	A,D
+	RLCA
+	RLCA
+	AND	3
+	ADD	A,B
+	OUT	(99h),A
+	LD	A,8Eh
+	OUT	(99h),A
+	LD	A,E
+	OUT	(99h),A
+	LD	A,D
+	AND	3Fh
+	OR	C
+	OUT	(99h),A
+	LD	BC,98h+256*L_BUF
+	RET
+
+VDP:
+	OUT	(99h),A
+	LD	A,C
+	OR	80h
+	OUT	(99h),A
+	RET

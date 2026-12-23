@@ -1,0 +1,52 @@
+; Double Computer 6.0 - the method for 128 KB of mapped RAM, with disk keys
+
+	INCLUDE	DCDEF.MAC
+
+FLAGS	EQU	F_MAP+F_DISK
+IDWORD	EQU	4461h	;one more than in RAMP.MAC
+LASTK	EQU	LOADF	;last hotkey
+ONDISK	EQU	DISKON	;where part 2 goes for save and load
+
+	INCLUDE	RAM1.MAC
+	INCLUDE	DISK1.MAC
+	INCLUDE	RAM2.MAC
+	INCLUDE	DISK2.MAC
+	INCLUDE	RAM3.MAC
+
+; Put the disk values into part 1
+SETDISK:
+	LD	A,(V_PRIM)
+	AND	0FCh
+	LD	(P_DA8),A
+	LD	A,(V_DSLOT)
+	LD	(P_DSLOT),A
+	LD	A,(V_DRV)
+	LD	(P_DRV),A
+	LD	A,(V_MEDIA)
+	LD	(P_MEDIA),A
+	LD	HL,(V_START)
+	LD	(P_START),HL
+	LD	DE,SIGSEC
+	ADD	HL,DE
+	LD	(P_SIGSEC),HL
+	LD	HL,(SECBUF)
+	LD	(P_SECB),HL
+	LD	DE,SIGPOS MOD 512
+	ADD	HL,DE
+	LD	(P_SIGA),HL
+	LD	HL,(H_ID)
+	LD	(P_ID),HL
+	RET
+
+MESS:
+	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
+	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
+	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
+	DB	' For SAVE         : < GRAPH >< F3 >',0Dh,0Ah
+	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah
+	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+
+
+PEND	EQU	$
+
+	END

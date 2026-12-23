@@ -1,112 +1,62 @@
+; Double Computer 6.0 - the loader. See DCDEF.MAC for how the program is put together.
+;
+;	DC		two computers, without disk keys
+;	DC NAME.EXT	the same with disk keys; when DC is running without them, add them
+;			now, and when it has them, change the file
+;	R		keep the sleeping computer that is in memory
+;	V		16 KB of video memory for each computer
 
-; Double Computer 5.6 - portable version.
-;
-; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
-; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
-; The RAM slot is found at start; nothing depends on one machine's layout.
-;
-; A swap loses the VRAM address the program was writing to, and the VDP cannot
-; tell it. So a swap or copy waits until the program waits for a key in CHGET.
-; Pressing the same keys again does it at once.
-;
-; The program has two parts. Part 1 is in page 3 of the running computer. The same
-; place in the sleeping computer is never exchanged, so it holds part 2, different
-; code. Part 1 switches that mapper page (4) into page 2 and part 2 runs there, at
-; DEST-4000h. Part 2 does the exchange itself through pages 0 and 1.
-;
-;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
-;	FAEDh	VARS		each computer has its own, exchanged
-;
-; Save and load work on the sleeping computer and write sectors directly, like 4.2,
-; so DOS may be busy or gone. The file is prepared before (DC NAME.EXT): 128 KB in one
-; piece. It has 8 blocks of 16 KB: VRAM of the sleeping computer, then its mapper
-; pages 4 to 7. Part 2 is in page 4, so a file always has the ID of the version that
-; made it at SIGPOS. That is checked before anything is read or written: another
-; disk is never touched.
-
-KEY_HOOK	EQU	0FDCCh	;H.KEYC
-INT_HOOK	EQU	0FD9Ah	;H.KEYI
-CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
-PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
-GETPNT		EQU	0F3FAh	;keyboard buffer: next character
-WAIT		EQU	3	;interrupts CHGET must have waited
 RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
-SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
-GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
-FCERR		EQU	475Ah	;BASIC: Illegal function call
-MODE		EQU	0FAFCh	;bits 1-2: VRAM size
-EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
 DOSVER		EQU	0F313h	;0 = MSX-DOS 1
-RDSLT		EQU	000Ch
-RG0SAV		EQU	0F3DFh
-RG8SAV		EQU	0FFE7h
-SSLOT		EQU	0FFFFh
-DEST		EQU	0F975h
-LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
-L_VARS		EQU	8
-VARS		EQU	LIMIT-L_VARS
-SLEEP		EQU	4	;mapper page 3 of the sleeping computer
-BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
-L_BUF		EQU	32
-PSGSAV		EQU	BUF+2*L_BUF
-SP_POINT	EQU	PSGSAV+16
-PPISAV		EQU	SP_POINT+2
-SLTSAV		EQU	PPISAV+1	;slot 0 register
-SOURCE		EQU	SLTSAV+1
-MAXC		EQU	1800	;auto copy period in interrupts
-COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
-SWAP		EQU	49
-RETR		EQU	54
-SAVE		EQU	55	;F3
-LOADF		EQU	56	;F4
-ENASLT		EQU	0024h
-BREAKX		EQU	00B7h	;carry: CTRL+STOP is pressed
-DSKIO		EQU	4010h
-SECBUF		EQU	0F34Dh	;pointer to a sector buffer of the disk ROM
 DRVTBL		EQU	0FB21h	;disk ROMs: number of drives, slot
-IDWORD		EQU	4456h	;'D', 56h: version of the file; 0D6h with V
-SIGPOS		EQU	3975h	;in the page 3 block, DEST AND 3FFFh
-SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file
+
+	INCLUDE	DCDEF.MAC
 
 	.z80
 
 	LD	A,(KEY_HOOK)
+	PUSH	AF
+	LD	HL,INFO
+	LD	DE,INFO+1
+	LD	BC,L_INFO-1
+	LD	(HL),0
+	LDIR
+	LD	A,3
+	LD	(V_BANK),A
+	LD	A,0F9h
+	LD	(V_MEDIA),A
+	CALL	OPTIONS
+	POP	AF
 	CP	0C3h
-	JP	NZ,NEW
+	JR	NZ,NEW
 	LD	HL,(KEY_HOOK+1)
-	LD	DE,PROGRAM
+	LD	DE,DEST
 	OR	A
 	SBC	HL,DE
-	JP	NZ,NEW
-	CALL	OPTIONS		;installed: only a file name is possible
+	JR	NZ,NEW
+
+; Running already: only a file name is possible. The sleeping computer stays, and so
+; does the V setting. The hooks are right for both RAM parts.
 	LD	A,(V_FILE)
 	OR	A
 	LD	DE,E_TWICE
 	JP	Z,FAIL
+	LD	A,1
+	LD	(V_UP),A
+	LD	(V_REST),A
 	DI
 	LD	A,SLEEP
 	OUT	(0FEh),A
-	LD	HL,(PART2)
+	LD	HL,(DEST-4000h)
 	LD	A,1
 	OUT	(0FEh),A
 	EI
-	LD	(I_ID),HL
+	LD	(V_OLD),HL
 	LD	A,L
-	AND	7Fh
-	LD	L,A
-	LD	DE,IDWORD
-	SBC	HL,DE
-	LD	DE,E_VERS
-	JP	NZ,FAIL
-	CALL	FILE
-	CALL	PATCH
-	LD	A,(V_NEW)
-	OR	A
-	LD	A,SAVE
-	CALL	NZ,DOIT
-	EI
-	LD	DE,M_FILE
-	JP	PRINT
+	CPL
+	AND	80h
+	LD	(V_BANK),A
+	JR	SLOTS
 NEW:
 	LD	A,(DOSVER)
 	OR	A
@@ -126,15 +76,7 @@ NEW:
 	LD	DE,E_VRAM
 	JP	NZ,FAIL
 
-	CALL	OPTIONS
-	LD	A,(V_BANK)
-	OR	A
-	JR	NZ,NOTV
-	LD	A,(I_ID)
-	OR	80h
-	LD	(I_ID),A
-NOTV:
-
+SLOTS:
 ; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
 ; they must all be in that slot.
 	DI
@@ -163,7 +105,7 @@ NOTV:
 	LD	DE,E_RAM
 	JP	NZ,FAIL
 
-; There must be 8 different mapper pages. The ports are never read.
+; Are there 8 different mapper pages? The ports are never read.
 MAPPER:
 	LD	HL,SAVED+7
 	LD	B,8
@@ -202,82 +144,108 @@ MT4:
 	DJNZ	MT4
 	LD	A,1
 	OUT	(0FEh),A
-	LD	A,D
-	OR	A
-	LD	DE,E_RAM
-	JP	NZ,FAIL
 	EI
-	CALL	DISKDEF
+	LD	A,D
+	XOR	1
+	LD	(V_MAP),A
+
+; Take the first part that fits: disk keys only with a file name
+	LD	HL,PARTS
+PICK:
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)		;length
+	DEC	HL
+	LD	A,D
+	OR	E
+	LD	BC,E_MAP
+	JR	Z,NONE
+	PUSH	HL
+	PUSH	DE
+	INC	HL
+	INC	HL
+	LD	C,(HL)		;H_FLAG
+	LD	A,(V_FILE)
+	OR	A
+	JR	Z,PK1
+	LD	A,F_DISK
+PK1:
+	XOR	C
+	AND	F_DISK
+	JR	NZ,NEXTP
+	LD	A,C
+	AND	F_MAP
+	JR	NZ,PK2
+	LD	A,(V_REST)
+	OR	A
+	JR	NZ,NEXTP
+	JR	TAKE
+PK2:
+	LD	A,(V_MAP)
+	OR	A
+	JR	NZ,TAKE
+NEXTP:
+	POP	DE
+	POP	HL
+	ADD	HL,DE
+	JR	PICK
+NONE:
+	LD	D,B
+	LD	E,C
+	JP	FAIL
+TAKE:
+	POP	BC
+	POP	HL
+	LD	DE,PART
+	LDIR
+	LD	A,(V_BANK)
+	OR	A
+	JR	NZ,NOTV
+	LD	HL,H_ID
+	SET	7,(HL)
+NOTV:
+
+	LD	A,(V_UP)
+	OR	A
+	JR	Z,KEEPIT
+	LD	HL,(V_OLD)
+	LD	DE,(H_ID)
+	OR	A
+	SBC	HL,DE
+	JP	Z,NEWFILE
+	INC	HL		;the same without disk keys?
+	LD	A,H
+	OR	L
+	LD	DE,E_VERS
+	JP	NZ,FAIL
+KEEPIT:
+	LD	A,(V_REST)
+	OR	A
+	JR	Z,INST
+	CALL	H_CHK
+	EI
+	LD	DE,E_REST
+	JP	NZ,FAIL
+INST:
 	LD	A,(V_FILE)
 	OR	A
 	CALL	NZ,FILE
 	DI
+	CALL	H_INST
+	LD	A,(V_UP)
+	OR	A
+	JR	NZ,DONE
 
-; Install
-	LD	HL,S
-	LD	DE,PROGRAM
-	LD	BC,LEN
-	LDIR
-	LD	HL,SV
-	LD	DE,VARS
-	LD	BC,L_VARS
-	LDIR
-	LD	A,(V_SEC)
-	LD	(P_SEC),A
-	LD	A,(V_PRIM)
-	LD	(P_PRIM),A
-	LD	E,A		;page 3 to slot 0 and back, see SLOT0
-	AND	3Fh
-	LD	D,A
-	LD	(I_S0),DE
-	LD	A,E
-	AND	0FCh
-	LD	(P_DA8),A
-	LD	A,(EXPTBL)
-	OR	A
-	JP	M,SLOT0X
-	LD	HL,0		;slot 0 not expanded: remove the write
-	LD	(I_SW0),HL
-	LD	(I_SW0+1),HL
-SLOT0X:
-	LD	A,(V_BANK)
-	OR	A
-	JR	NZ,BIG
-	LD	A,3Fh
-	LD	(I_SIZE),A	;V: 16 KB, SCREEN 0-4
-	LD	A,5
-	LD	(P_MODE),A
-BIG:
-	LD	A,(V_EXP)
-	OR	A
-	JR	NZ,EXPANDED
-	LD	HL,0		;not expanded: FFFFh is plain RAM,
-	LD	(P_SW1),HL	; so remove the writes to it
-	LD	(P_SW1+1),HL
-	LD	(P_SW2),HL
-	LD	(P_SW2+1),HL
-EXPANDED:
-	LD	A,(V_REST)
-	OR	A
-	CALL	NZ,CHECK
-	LD	A,SLEEP
-	OUT	(0FEh),A
-	LD	HL,S2
-	LD	DE,PART2
-	LD	BC,LEN2
-	LDIR
-	LD	A,1
-	OUT	(0FEh),A
 	LD	HL,KEY_HOOK
-	LD	DE,OLDKEY
+	LD	DE,(H_OKEY)
 	LD	BC,5
 	LDIR
 	LD	HL,INT_HOOK
-	LD	DE,OLDINT
+	LD	DE,(H_OINT)
 	LD	BC,5
 	LDIR
 	LD	HL,CHG_HOOK
-	LD	DE,OLDCHG
+	LD	DE,(H_OCHG)
 	LD	BC,5
 	LDIR
 	CALL	NOMENU
@@ -286,13 +254,13 @@ EXPANDED:
 	LD	(SCR_HOOK),A
 	LD	(CHG_HOOK),A
 	LD	(INT_HOOK),A
-	LD	HL,PROGRAM
+	LD	HL,(H_PROG)
 	LD	(KEY_HOOK+1),HL
-	LD	HL,TICK
+	LD	HL,(H_TICK)
 	LD	(INT_HOOK+1),HL
-	LD	HL,GUARD
+	LD	HL,(H_GUARD)
 	LD	(SCR_HOOK+1),HL
-	LD	HL,CHGE
+	LD	HL,(H_CHGE)
 	LD	(CHG_HOOK+1),HL
 	LD	A,(V_BANK)	;tell programs how much VRAM they have
 	OR	A
@@ -304,18 +272,28 @@ SETM:
 	AND	11111001b
 	OR	B
 	LD	(MODE),A
-
 	LD	A,(V_REST)
 	OR	A
 	LD	A,COPY
 	CALL	Z,DOIT		;computer 2 starts from here too
-	CALL	PATCH
-	LD	A,(V_NEW)	;a new file must not stay empty
+DONE:
+	LD	A,(V_FILE)
 	OR	A
-	LD	A,SAVE
-	CALL	NZ,DOIT
+	CALL	NZ,SETFILE
 	EI
-	LD	DE,MESS
+	LD	DE,TITLE
+	LD	C,9
+	CALL	5
+	LD	DE,(H_MESS)
+	JR	PRINT
+
+; Disk keys are there already: only another file
+NEWFILE:
+	CALL	FILE
+	DI
+	CALL	SETFILE
+	EI
+	LD	DE,M_FILE
 	JR	PRINT
 
 FAIL:
@@ -324,6 +302,16 @@ PRINT:
 	LD	C,9
 	CALL	5
 	JP	0
+
+SETFILE:
+	CALL	H_DISK
+	LD	A,(V_NEW)	;a new file must not stay empty
+	OR	A
+	RET	Z
+	LD	A,SAVE
+DOIT:
+	LD	HL,(H_DOIT)
+	JP	(HL)
 
 ; Arabic Yamahas show a menu in SCREEN 7 the first time BASIC says Ok. It fills
 ; all 128 KB of VRAM, so it would destroy the other computer. The hook routine is
@@ -454,34 +442,6 @@ OP9:
 	LD	(V_FILE),A
 	JR	OP1
 
-; Without a file: the first disk ROM and sector 0, so SAVE and LOAD find no ID there
-DISKDEF:
-	LD	A,(DRVTBL+1)
-	LD	(V_DSLOT),A
-	RET
-
-; Put the disk values into part 1
-PATCH:
-	LD	A,(V_DSLOT)
-	LD	(P_DSLOT),A
-	LD	A,(V_DRV)
-	LD	(P_DRV),A
-	LD	A,(V_MEDIA)
-	LD	(P_MEDIA),A
-	LD	HL,(V_START)
-	LD	(P_START),HL
-	LD	DE,SIGSEC
-	ADD	HL,DE
-	LD	(P_SIGSEC),HL
-	LD	HL,(SECBUF)
-	LD	(P_SECB),HL
-	LD	DE,SIGPOS MOD 512
-	ADD	HL,DE
-	LD	(P_SIGA),HL
-	LD	HL,(I_ID)
-	LD	(P_ID),HL
-	RET
-
 ; Find or make the file and get its place on the disk. Does not return if it cannot.
 FILE:
 	LD	A,(V_FILE)
@@ -539,7 +499,7 @@ FI3:
 	LD	C,27h
 	CALL	5
 	LD	HL,(SIG)
-	LD	DE,(I_ID)
+	LD	DE,(H_ID)
 	OR	A
 	SBC	HL,DE
 	LD	DE,E_FILE
@@ -561,7 +521,7 @@ MAKE:
 	LD	(FCB+14),HL
 	CALL	WRITE1
 	CALL	ATSIG
-	LD	HL,(I_ID)
+	LD	HL,(H_ID)
 	LD	(SIG),HL
 	LD	HL,2
 	CALL	WRITE
@@ -689,46 +649,6 @@ UNDO:
 	POP	DE
 	JP	FAIL
 
-; R: the second computer must be there, with the same part 2
-CHECK:
-	LD	A,SLEEP
-	OUT	(0FEh),A
-	LD	HL,S2
-	LD	DE,PART2
-	LD	BC,P_SIZE-PART2
-CH1:
-	LD	A,(DE)
-	CPI
-	JR	NZ,CH2
-	INC	DE
-	JP	PE,CH1
-	LD	A,1
-	OUT	(0FEh),A
-	RET
-CH2:
-	LD	A,1
-	OUT	(0FEh),A
-	POP	HL
-	LD	DE,E_REST
-	JP	FAIL
-
-V_PRIM:	DB	0
-V_SEC:	DB	0
-V_EXP:	DB	0
-V_REST:	DB	0
-V_BANK:	DB	3
-V_FILE:	DB	0
-V_NEW:	DB	0
-V_WORD:	DB	0
-V_DSLOT: DB	0
-V_DRV:	DB	0
-V_MEDIA: DB	0F9h
-V_START: DW	0
-V_SPC:	DB	0
-SIG:	DW	0
-FCB:	DS	40
-SAVED:	DS	8
-
 E_TWICE:
 	DB	'Double computer is already installed',0Dh,0Ah,'$'
 E_DOS2:
@@ -738,7 +658,9 @@ E_MSX2:
 E_VRAM:
 	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
 E_RAM:
-	DB	'128 KB of mapped RAM in one slot is needed',0Dh,0Ah,'$'
+	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
+E_MAP:
+	DB	'R and disk keys need DC and 128 KB of mapped RAM in one slot',0Dh,0Ah,'$'
 E_VERS:
 	DB	'Another version is installed',0Dh,0Ah,'$'
 E_FILE:
@@ -753,555 +675,11 @@ M_FILE:
 	DB	'File is set',0Dh,0Ah,'$'
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
-MESS:
-	DB	' Double computer     version 5.6',0Dh,0Ah
+TITLE:
+	DB	' Double computer     version 6.0',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
-	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
-	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
-	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
-	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
-	DB	' For SAVE         : < GRAPH >< F3 >',0Dh,0Ah
-	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah
-	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah,'$'
 
-S	EQU	$
-
-	.phase	DEST
-
-PROGRAM:
-	PUSH	HL
-	LD	HL,LAST
-	LD	B,A
-	LD	A,(HL)		;the key before this one
-	LD	(HL),B
-	POP	HL
-	CP	50		;GRAPH
-	JR	NZ,PASS
-	LD	A,B
-	CP	COPY
-	JR	Z,ASK
-	CP	SWAP
-	JR	Z,ASK
-	LD	B,SWAP		;hide F1 to F4 from the program, they would type
-	CP	LOADF+1		; their text
-	JR	NC,OLDKEY
-	CP	RETR
-	JR	NC,ASK
-	CP	53		;F1
-	JR	NZ,OLDKEY
-	LD	A,(AUTO)
-	CPL
-	LD	(AUTO),A
-PASS:
-	LD	A,B
-OLDKEY:
-	DS	5,0C9h
-
-; Remember the request. The same keys again: do not wait.
-ASK:
-	PUSH	HL
-	LD	HL,WHAT
-	CP	(HL)
-	LD	(HL),A
-	POP	HL
-	JR	NZ,PASS
-; A = SWAP, COPY this computer to the other one, or RETRieve the other one: copy
-; it to this one and keep it.
-DOIT:
-; Both computers stop and go on with the same stack frame. The BIOS calls
-; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
-	PUSH	AF
-	PUSH	BC
-	PUSH	DE
-	PUSH	HL
-	LD	C,A
-	LD	A,I		;P/V = interrupts on
-	DI
-	PUSH	AF
-	XOR	A
-	LD	(WHAT),A
-	IN	A,(0A8h)
-	PUSH	AF
-	LD	A,(SSLOT)
-	CPL
-	PUSH	AF
-	LD	(SP_POINT),SP
-	LD	A,0
-P_SEC	EQU	$-1
-P_SW1:
-	LD	(SSLOT),A
-	LD	A,0
-P_PRIM	EQU	$-1
-	OUT	(0A8h),A
-	LD	A,SLEEP
-	OUT	(0FEh),A
-	JP	PART2E		;C = request
-RDONE:
-	LD	A,1
-	OUT	(0FEh),A
-	LD	SP,(SP_POINT)
-	POP	AF
-P_SW2:
-	LD	(SSLOT),A
-	POP	AF
-	OUT	(0A8h),A
-	POP	AF
-	JP	PO,NOINT
-	EI
-NOINT:
-	POP	HL
-	POP	DE
-	POP	BC
-	POP	AF
-	RET
-
-TICK:
-	LD	A,(AUTO)
-	OR	A
-	JR	Z,TICK2
-	LD	HL,(COUNT)
-	DEC	HL
-	LD	A,H
-	OR	L
-	JR	NZ,TICK1
-	LD	A,COPY
-	LD	(WHAT),A
-	LD	HL,MAXC
-TICK1:
-	LD	(COUNT),HL
-; The program waits in CHGET if nothing came since CHGET began
-TICK2:
-	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)	;carry is 0 here
-	SBC	HL,DE
-	LD	HL,WHAT
-	LD	A,(HL)
-	INC	HL		;DELAY
-	JR	NZ,BUSY
-	OR	A
-	JR	Z,BUSY
-	DEC	(HL)
-	JR	NZ,OLDINT
-	CALL	DOIT
-BUSY:
-	LD	(HL),WAIT
-OLDINT:
-	DS	5,0C9h
-
-; Save or load, called from part 2. Screen and its interrupts off, disk ROM in page 1,
-; BIOS in page 0. On to DISK in part 2 if this is our disk.
-DISKON:
-	LD	SP,PSGSAV
-	XOR	A
-	LD	C,1
-	CALL	VDP
-	LD	A,0
-P_DA8	EQU	$-1
-	OUT	(0A8h),A
-	LD	A,0
-P_DSLOT	EQU	$-1
-	LD	H,40h
-	CALL	ENASLT
-	LD	HL,0
-P_SECB	EQU	$-2
-	LD	DE,0
-P_SIGSEC EQU	$-2
-	LD	B,1
-	OR	A
-	CALL	IO
-	JP	C,DISKE
-	LD	HL,(0)
-P_SIGA	EQU	$-2
-	LD	DE,0
-P_ID	EQU	$-2
-	SBC	HL,DE
-	JP	NZ,DISKE
-	LD	A,(REQ)
-	LD	B,A
-	LD	C,0
-	JP	DISK
-
-; Block A of the file from memory (carry) or to memory. An error is tried again until it works
-; or CTRL+STOP is pressed: carry. BC is kept, here and in VMEM.
-XFER:
-	PUSH	BC
-XF0:
-	PUSH	AF
-	LD	L,A
-	CP	4
-	JR	NC,XF1
-	LD	A,7		;VRAM goes through page 7
-XF1:
-	OUT	(0FEh),A
-	LD	A,L		;HL = 32 * block
-	RRCA
-	RRCA
-	RRCA
-	LD	L,A
-	LD	H,0
-	LD	DE,0
-P_START	EQU	$-2
-	ADD	HL,DE
-	EX	DE,HL
-	POP	AF
-	PUSH	AF
-	LD	HL,8000h
-	LD	B,32
-	CALL	IO
-	JR	NC,XF2
-	CALL	BREAKX
-	JR	C,XF2
-	POP	AF
-	JR	XF0
-XF2:
-	POP	BC
-BACK:
-	POP	BC
-	LD	A,SLEEP
-	OUT	(0FEh),A
-	RET
-
-IO:
-	LD	C,0F9h
-P_MEDIA	EQU	$-1
-	LD	A,0
-P_DRV	EQU	$-1
-	JP	DSKIO
-
-; Block C = 0 to 3: that part of the other screen to (carry) or from page 7
-VMEM:
-	BIT	2,C
-	RET	NZ
-	PUSH	BC
-	LD	A,C
-	SET	2,A
-	OUT	(99h),A
-	LD	A,8Eh
-	OUT	(99h),A
-	LD	A,7
-	OUT	(0FEh),A
-	SBC	A,A
-	INC	A
-	LD	D,A		;0: read VRAM, 1: write
-	ADD	A,0B2h
-	LD	(VOP+1),A	;INIR or OTIR
-	XOR	A
-	OUT	(99h),A
-	LD	A,D
-	RRCA
-	RRCA
-	OUT	(99h),A
-	LD	HL,8000h
-	LD	BC,98h
-	LD	D,64
-VOP:
-	INIR
-	DEC	D
-	JR	NZ,VOP
-	JR	BACK
-
-; SCREEN statement: refuse modes that need more VRAM than one computer has
-GUARD:
-	PUSH	HL
-	PUSH	AF
-	CP	','		;SCREEN ,n
-	JR	Z,GOOD
-	CALL	GETBYT
-	CP	7
-P_MODE	EQU	$-1
-	JP	NC,FCERR
-GOOD:
-	POP	AF
-	POP	HL
-	RET
-
-; Start of CHGET
-CHGE:
-	PUSH	HL
-	LD	HL,(GETPNT)
-	LD	(WAITP),HL
-	POP	HL
-OLDCHG:
-	DS	5,0C9h
-
-TOP	EQU	$
-
-	.dephase
-
-LEN	EQU	$-S
-SV	EQU	$
-
-	.phase	VARS
-
-LAST:	DB	0
-AUTO:	DB	0
-COUNT:	DW	MAXC
-WHAT:	DB	0
-DELAY:	DB	WAIT
-WAITP:	DW	0
-
-	.dephase
-
-S2	EQU	$
-
-; Part 2. It runs in page 2, from the sleeping computer's memory. Interrupts are off
-; and all pages are RAM. Its variables and stack are not exchanged.
-	.phase	DEST-4000h
-
-PART2:
-	DW	IDWORD
-PART2E:
-	LD	SP,STACK2
-	LD	A,C
-	LD	(REQ),A
-	CALL	SLOT0
-	LD	A,(SSLOT)
-	OUT	(C),E
-	CPL
-	LD	(SLTSAV),A
-	IN	A,(0AAh)	;CAPS light
-	LD	(PPISAV),A
-	LD	HL,PSGSAV
-	LD	BC,10A2h	;all 16: the CODE light is in register 15
-PSG1:
-	LD	A,B
-	DEC	A
-	OUT	(0A0h),A
-	INI
-	JR	NZ,PSG1
-	LD	A,(REQ)
-	CP	SAVE
-	JP	NC,DISKON
-	LD	A,(AUTO)
-	LD	(AUTO2),A
-
-	LD	E,3
-RLOOP:
-	LD	A,E
-	OUT	(0FCh),A
-	ADD	A,4
-	OUT	(0FDh),A
-	LD	HL,0
-	LD	BC,4000h
-	LD	A,E
-	OR	A
-	JR	NZ,RLAST
-	LD	BC,DEST-0C000h	;page 3: leave out the program
-	CALL	MOVE
-	LD	HL,VARS-0C000h
-	LD	BC,0-VARS
-RLAST:
-	CALL	MOVE
-	DEC	E
-	JP	P,RLOOP
-
-	CALL	ISSWAP
-	JR	Z,RPAGES
-	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
-	LD	(AUTO),A
-	JR	NC,RPAGES
-	XOR	A		;copy: auto copy stays with this computer only
-	LD	(AUTO-8000h),A
-RPAGES:
-	LD	A,3
-	OUT	(0FCh),A
-	DEC	A
-	OUT	(0FDh),A
-	LD	A,(SLTSAV)	;of the computer that goes on
-	CALL	SLOT0
-P_SW0:
-	LD	(SSLOT),A
-	OUT	(C),E
-
-	XOR	A		;screen off
-	LD	C,1
-	CALL	VDP
-	CALL	ISSWAP
-	LD	A,4
-	JR	NC,FROM
-	XOR	A
-FROM:
-	LD	(SOURCE),A	;0: this screen, 4: the other one
-	LD	DE,10000h-L_BUF	;64 KB, from the end down
-P_SIZE	EQU	$-1
-VLOOP:
-	LD	HL,BUF
-	LD	A,(SOURCE)
-	LD	B,A
-	LD	C,0
-	CALL	VREAD
-	CALL	ISSWAP
-	LD	BC,0
-	CALL	Z,VREAD
-	LD	L,BUF AND 0FFh	;H has not changed
-	LD	A,(SOURCE)
-	XOR	4
-	LD	B,A
-	LD	C,40h
-	CALL	VWRITE
-	CALL	ISSWAP
-	LD	BC,440h
-	CALL	Z,VWRITE
-	LD	HL,-L_BUF
-	ADD	HL,DE
-	EX	DE,HL
-	JR	C,VLOOP
-
-RESTO:
-	LD	HL,RG0SAV
-	LD	BC,24*256
-REGS:
-	LD	A,(HL)
-	CALL	VDP
-	INC	HL
-	INC	C
-	LD	A,C
-	CP	8
-	JR	NZ,REGS1
-	LD	HL,RG8SAV
-REGS1:
-	DJNZ	REGS
-
-	LD	HL,PSGSAV
-	LD	BC,10A1h
-PSG2:
-	LD	A,B
-	DEC	A
-	OUT	(0A0h),A
-	OUTI
-	JR	NZ,PSG2
-	LD	A,(PPISAV)
-	OUT	(0AAh),A
-	JP	RDONE
-
-; Save or load. Block 4 is part 2 itself with its variables, so the request
-; is in B, bit 0: save. When saving, page 7 is written first, because the
-; screen goes through it; at the end it is always read back.
-DISK:
-	RRCA			;A = B, C = 0
-	LD	A,7
-	CALL	C,XFER
-	JR	C,DISKE
-DLOOP:
-	LD	A,B
-	RRCA
-	CALL	C,VMEM
-	LD	A,C
-	CP	7
-	JR	Z,DREAD		;no carry
-	LD	A,B
-	RRCA
-	LD	A,C
-DREAD:
-	CALL	XFER
-	JR	C,DISKE
-	LD	A,B
-	RRCA
-	CALL	NC,VMEM
-	INC	C
-	BIT	3,C
-	JR	Z,DLOOP
-DISKE:
-	DI			;the disk ROM may leave them on
-	JR	RESTO
-
-ISSWAP:
-	LD	A,(REQ)
-	CP	SWAP
-	RET
-
-; Page 3 to slot 0, to reach its secondary slot register. The Yamaha AX350II has a part
-; of its BASIC in slot 0-1, so each computer needs its own setting. This works only from
-; page 2, with the stack there. OUT (C),E ends it.
-SLOT0:
-	LD	DE,0
-P_S0	EQU	$-2
-	LD	C,0A8h
-	OUT	(C),D
-	RET
-
-; Exchange or copy BC bytes at HL, a window in page 0 on this computer, with the
-; same place in page 1, the other computer
-MOVE:
-	PUSH	DE
-	LD	D,H
-	LD	E,L
-	SET	6,D
-	CALL	ISSWAP
-	JR	Z,MSWAP
-	JR	C,MCOPY
-	EX	DE,HL
-MCOPY:
-	LDIR
-	POP	DE
-	RET
-MSWAP:
-	LD	A,(DE)
-	LDI
-	DEC	HL
-	LD	(HL),A
-	INC	HL
-	JP	PE,MSWAP
-	POP	DE
-	RET
-
-VREAD:
-	CALL	ADDR
-	INIR
-	RET
-VWRITE:
-	CALL	ADDR
-	OTIR
-	RET
-
-; VRAM address: DE + 16 KB * B, C = 40h to write
-; B = 0: running screen, 4: other screen
-ADDR:
-	LD	A,D
-	RLCA
-	RLCA
-	AND	3
-	ADD	A,B
-	OUT	(99h),A
-	LD	A,8Eh
-	OUT	(99h),A
-	LD	A,E
-	OUT	(99h),A
-	LD	A,D
-	AND	3Fh
-	OR	C
-	OUT	(99h),A
-	LD	BC,98h+256*L_BUF
-	RET
-
-VDP:
-	OUT	(99h),A
-	LD	A,C
-	OR	80h
-	OUT	(99h),A
-	RET
-
-TOP2	EQU	$
-
-; Used only while part 2 runs
-REQ	EQU	TOP2
-AUTO2	EQU	TOP2+1
-STACK2	EQU	VARS-4000h	;down from here
-L_STACK	EQU	6
-
-	.dephase
-
-LEN2	EQU	$-S2
-I_SIZE	EQU	P_SIZE-PART2+S2
-I_ID	EQU	S2
-I_S0	EQU	P_S0-PART2+S2
-I_SW0	EQU	P_SW0-PART2+S2
-
-	IF	TOP GT VARS
-	.ERROR TOO LONG
-	ENDIF
-	IF	TOP2+2 GT STACK2-L_STACK
-	.ERROR TOO LONG 2
-	ENDIF
+PARTS	EQU	$		;the parts follow here
 
 	END

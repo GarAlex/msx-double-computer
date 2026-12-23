@@ -1,0 +1,79 @@
+; Double Computer 6.0 - definitions shared by the loader and all parts.
+;
+; DC.COM is the loader (DC.MAC) and, right behind it, the parts, each a program of its own:
+;	RAMP.MAC	128 KB of mapped RAM, without disk keys
+;	RAMD.MAC	the same with disk keys
+;	VID.MAC		the other computer in video memory
+;	two bytes 0	no more parts
+; The loader examines the machine, takes the first part that fits, copies it to PART and
+; calls it through its header. So a part can be changed or added without the others.
+
+KEY_HOOK	EQU	0FDCCh	;H.KEYC
+INT_HOOK	EQU	0FD9Ah	;H.KEYI
+CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
+PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
+GETPNT		EQU	0F3FAh	;keyboard buffer: next character
+WAIT		EQU	3	;interrupts CHGET must have waited
+SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
+GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
+FCERR		EQU	475Ah	;BASIC: Illegal function call
+MODE		EQU	0FAFCh	;bits 1-2: VRAM size
+EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
+RDSLT		EQU	000Ch
+ENASLT		EQU	0024h
+RG0SAV		EQU	0F3DFh
+RG8SAV		EQU	0FFE7h
+SSLOT		EQU	0FFFFh
+DEST		EQU	0F975h	;PROGRAM of every part: the PLAY queues
+LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
+SLEEP		EQU	4	;mapper page 3 of the sleeping computer
+MAXC		EQU	1800	;auto copy period in interrupts
+COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
+SWAP		EQU	49
+RETR		EQU	54
+SAVE		EQU	55	;F3
+LOADF		EQU	56	;F4
+SIGPOS		EQU	3975h	;place of the ID in a page 3 block, DEST AND 3FFFh
+
+; Header of a part
+PART		EQU	3000h
+H_LEN		EQU	PART	;length of the whole part
+H_FLAG		EQU	PART+2
+F_MAP		EQU	1	;needs 128 KB of mapped RAM and can keep a computer (R)
+F_DISK		EQU	2	;has disk keys
+H_ID		EQU	PART+3	;ID in memory and in files, + 80h with V; + 1 with disk keys
+H_CHK		EQU	PART+5	;is there a sleeping computer to keep? Z = yes
+H_INST		EQU	PART+8	;copy the resident code to its place, interrupts are off
+H_DISK		EQU	PART+11	;put the disk values into the resident code
+H_PROG		EQU	PART+14	;hook routines, each with the place for the old hook
+H_OKEY		EQU	PART+16
+H_TICK		EQU	PART+18
+H_OINT		EQU	PART+20
+H_CHGE		EQU	PART+22
+H_OCHG		EQU	PART+24
+H_GUARD		EQU	PART+26
+H_DOIT		EQU	PART+28	;do request A now
+H_MESS		EQU	PART+30	;list of the keys
+
+; What the loader found, for the part. All 0 at the start.
+INFO		EQU	2F00h
+V_PRIM		EQU	INFO	;slot registers with RAM in all pages
+V_SEC		EQU	INFO+1
+V_EXP		EQU	INFO+2	;the RAM slot is expanded
+V_MAP		EQU	INFO+3	;there are 8 mapper pages
+V_REST		EQU	INFO+4	;R: keep the sleeping computer
+V_BANK		EQU	INFO+5	;0 = V option
+V_UP		EQU	INFO+6	;Double computer is running already
+V_OLD		EQU	INFO+7	;its ID
+V_FILE		EQU	INFO+9	;5Ch or 6Ch: where DOS put the file name
+V_NEW		EQU	INFO+10	;the file was made now
+V_WORD		EQU	INFO+11
+V_DSLOT		EQU	INFO+12	;disk ROM, its drive, and the place of the file
+V_DRV		EQU	INFO+13
+V_MEDIA		EQU	INFO+14
+V_START		EQU	INFO+15
+V_SPC		EQU	INFO+17
+SIG		EQU	INFO+18
+FCB		EQU	INFO+20
+SAVED		EQU	INFO+60
+L_INFO		EQU	68

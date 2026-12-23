@@ -80,6 +80,8 @@ SSTEPS=[(20,'scr start'),(0,'type one'),(2,'key 0x02'),(8,'scr two'),(0,'type se
 DSTEPS=[(14,'type "\\r"'),(4,'say DC'),(8,'scr start'),(0,'say FIRST'),(3,'key 0x02'),(8,'scr two'),(0,'say SECOND'),(3,'say {DIR}'),(5,'scr dir2'),
  (0,'say {COPY DC.COM NEW.COM}'),(8,'key 0x02'),(8,'scr one'),(0,'say {DIR}'),(5,'scr dir1'),(0,'say DC'),(5,'scr again'),(0,'fin')]
 ASTEPS=[(20,'type "\\r"'),(5,'say DC'),(8,'scr start'),(0,'key 0x02'),(8,'other'),(0,'say BASIC'),(12,'say {?"<";5;">"}'),(4,'scr arabic'),(0,'other'),(0,'key 0x02'),(8,'say BACK'),(3,'scr back'),(0,'fin')]
+# Yamaha AX350II: BASIC on both computers uses slot 0-1. CALL SYSTEM on one selects 0-0, the other must get 0-1 back
+BSTEPS=[(20,'type "\\r"'),(5,'say DC'),(8,'say BASIC'),(12,'say A=77'),(3,'slt'),(0,'key 0x02'),(8,'say BASIC'),(12,'say {CALL SYSTEM}'),(8,'slt'),(0,'key 0x02'),(8,'slt'),(0,'say {?"<";A;">"}'),(3,'scr basic'),(0,'key 0x02'),(8,'slt'),(0,'say DIR'),(5,'scr dos'),(0,'fin')]
 TCL=r'''
 set renderer none
 set throttle off
@@ -113,6 +115,9 @@ proc scr {n} {log "=$n"; log [get_screen]; log "=end"}
 proc vdp {n} {log "=vdp$n [debug read {VDP regs} 0] [debug read {PSG regs} 0] [debug read VRAM 100] [debug read VRAM 20000] [debug read VRAM 65636] [debug read ioports 0xA8]"}
 proc other {} {binary scan [debug read_block VRAM 0x8000 0x18000] H* h; log "=other [zlib crc32 $h]"} ;# the sleeping computer
 proc modes {} {set l {}; for {set i 0} {$i<13} {incr i} {lappend l [debug read memory [expr {0xD000+$i}]]}; log "=modes $l"}
+proc slt {} { # the secondary slot register of slot 0
+  set a [debug read ioports 0xA8]; debug write ioports 0xA8 [expr {$a&63}]; log "=slot0 [format %02X [expr {[debug read memory 0xFFFF]^255}]]"; debug write ioports 0xA8 $a
+}
 proc say {t} {type "$t\r"}
 proc key {m} { # GRAPH, then the given key of row 6
   keymatrixdown 6 4
@@ -127,25 +132,25 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.6' if v else 'version5.5'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.7' if v else 'version5.6'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind=='arabic' else xml(*cfg))
+        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind in('arabic','slot0') else xml(*cfg))
         h=lambda b:' '.join(str(x) for x in b)
         t=TCL.replace('@LOG@',d+'/log').replace('@INT@',h(INT)).replace('@RDS@',h(RDS)).replace('@BDO@',h(BDO)).replace('@COM@',h(com))
         if name.startswith('DCV V'):t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 86 13}')
         if dos:
             os.mkdir(d+'/disk');t+='diska {%s/disk}\n'%d
-            if dos in('session','arabic'):
+            if dos in('session','arabic','slot0'):
                 for f in('MSXDOS.SYS','COMMAND.COM'):shutil.copyfile(os.path.join(os.environ['DOSDIR'],f),d+'/disk/'+f)
             else:
                 shutil.copyfile(os.environ['DOSSYS'],d+'/disk/MSXDOS.SYS')
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS}.get(kind,XSTEPS if kind=='damage' else STEPS if kb==64 and not v else STEPS[:-1]+RSTEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS}.get(kind,XSTEPS if kind=='damage' else STEPS if kb==64 and not v else STEPS[:-1]+RSTEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
         try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
@@ -166,6 +171,8 @@ def run(it):
         want('Illegalfunctioncall' in sq('refused'),'expression refused');want(val('comma')=='5','SCREEN ,2');want(val('two')=='6','swap still works');return name,bad
     if kind=='damage':
         o=re.findall('^=other (.*)',log,re.M);want(len(o)==4 and len(set(o))==1,'the other computer changed: %s'%o);want(val('one')=='1','BASIC goes on');return name,bad
+    if dos=='slot0':
+        g=re.findall('^=slot0 (.*)',log,re.M);want(len(g)==4 and g[0]!=g[1] and g[2]==g[0] and g[3]==g[1],'slot 0 register: %s'%g);want(val('basic')=='77' and 'function' not in s.get('basic',''),'BASIC goes on');want('COMMANDCOM' in sq('dos'),'DOS goes on');return name,bad
     if dos=='arabic':
         o=re.findall('^=other (.*)',log,re.M);want(ver in sq('start'),'start message');want(val('arabic')=='5','BASIC starts without the menu')
         want(len(o)==2 and o[0]==o[1],'the other computer changed');want('BACK' in sq('back') and '<GRAPH>' in sq('back'),'back to computer 1');return name,bad
@@ -196,7 +203,7 @@ if __name__=='__main__':
     if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'SCREEN modes on MSX2+':('3-2','3-1',128,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
     if os.environ.get('DOSDIR'):
         all_.update(DOS);all_.update(VDOS)
-        if os.path.exists(os.path.join(roms,'ax350ii_arabic.rom')):all_.update({k:('3-2','3-1',128,None,'arabic') for k in('Yamaha AX350II, Arabic BASIC','DCV Yamaha AX350II, Arabic BASIC')})
+        if os.path.exists(os.path.join(roms,'ax350ii_arabic.rom')):all_.update({k:('3-2','3-1',128,None,'arabic') for k in('Yamaha AX350II, Arabic BASIC','DCV Yamaha AX350II, Arabic BASIC')});all_.update({k:('3-2','3-1',128,None,'slot0') for k in('Yamaha AX350II, BASIC on both computers','DCV Yamaha AX350II, BASIC on both computers')})
         if plus:all_.update({'DCV MSX2+ MSX-DOS session, 3-0 like a Sanyo PHC-70FD':('3-0','3-1',64,'3-2','session',MSX2P)})
     if os.environ.get('DOSSYS'):
         all_.update(SHELL);h={hashlib.sha1(open(os.path.join(roms,x),'rb').read()).hexdigest() for x in os.listdir(roms)}

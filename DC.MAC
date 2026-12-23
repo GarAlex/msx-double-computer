@@ -5,6 +5,7 @@ KEY_HOOK	EQU	0FDCCh
 SECOND		EQU	0FBEBh
 MODE		EQU	0FAFCh
 DEST		EQU	07800H
+SP_POINT	EQU	0FFFDh
         	
 	.z80    	
                         	
@@ -47,7 +48,11 @@ PERR:
 	LD	BC,5
 	LDIR
 
-	CALL	MAKECOMP
+	LD	A,(5Dh)
+	CP	'R'
+
+	CALL	NZ,MAKECOMP
+
 	LD	DE,MESS
 	LD	C,9
 	CALL	5
@@ -63,22 +68,21 @@ ORGHOOK:
 	RET
 
 NERR:
-	DB	'Sorry, your MSX is without NetShell block',13,10
+	DB	"Sorry, your MSX haven't NetShell block",13,10
 	DB	'Please use version 1.20$'
 
 ERR:
 	DB	'For MSX-2 only$'
 
 MESS:
-	DB	' Double computer     version 2.5',0Dh,0Ah
+	DB	' Double computer     version 2.9',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP : ',0Dh,0Ah
 	DB	'    press < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY : ',0Dh,0Ah
-	DB	'    press < SHIFT >< CTRL >',0Dh,0Ah,0Dh,0Ah
+	DB	'    press < GRAPH >< SHIFT >',0Dh,0Ah,0Dh,0Ah
 	DB	'Please, don''t use NetShell !$'
-
 
 S	EQU	$
 
@@ -139,15 +143,9 @@ AAAA:
 	LD	A,0FFh
 	OUT	(0A8h),A
 
-	LD	A,(?COMPUTER)
-	OR	A
-	JR	Z,?X1
+	LD	(SP_POINT),SP
 
-	LD	(SP_POINT1),SP	
-	JR	?X2
-?X1:
-	LD	(SP_POINT0),SP
-?X2:
+	CALL	RESCR
 
 	LD	BC,4FCh
 	LD	DE,4
@@ -198,23 +196,12 @@ LLOOP:
 	LD	A,1
 	OUT	(C),A		
 
-	LD	A,(?COMPUTER)
-	XOR	1
-	LD	(?COMPUTER),A
-	OR	A
-	JR	Z,?R1
+        LD	SP,(SP_POINT)
 
-	LD	SP,(SP_POINT1)
-	JR	?R2
-?R1:
-	LD	SP,(SP_POINT0)
-?R2:
 	CALL	PSGSWAP
-
-	CALL	RESCR
 L1:
 	LD	HL,0
-	LD	BC,256
+	LD	BC,128
 L2:
 	PUSH	BC
 	PUSH	HL
@@ -343,15 +330,8 @@ MAKECOMP:
 	CPL
 	PUSH	AF
 
-	LD	A,(?COMPUTER)
-	OR	A
-	JR	NZ,?XX1
+	LD	(SP_POINT),SP
 
-	LD	(SP_POINT1),SP	
-	JR	?XX2
-?XX1:
-	LD	(SP_POINT0),SP
-?XX2:
 	LD	A,10101110B
 	LD	(-1),A
 	LD	A,0FFh
@@ -451,16 +431,9 @@ PSGSAV:
 	DS	14,0
 ;
 ;
-SP_POINT0:
-	DW	0000h
-SP_POINT1:
-	DW	0000h
-;
 BANKA:	DB	0
-BUF:	DS	2*L_BUF
+BUF	EQU	$	; 2*L_BUF
 ;
-?COMPUTER:
-	DB	0
 	.dephase
 
 LEN	EQU	$ - S + 1

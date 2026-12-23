@@ -41,7 +41,7 @@ BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
 STACK		EQU	BUF+2*L_BUF+16
 PSGSAV		EQU	STACK
-SP_POINT	EQU	PSGSAV+14
+SP_POINT	EQU	PSGSAV+16
 MAXC		EQU	1800	;auto copy period in interrupts
 
 	.z80
@@ -296,7 +296,7 @@ E_VRAM:
 E_RAM:
 	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.4',0Dh,0Ah
+	DB	' Double computer V   version 0.5',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -364,8 +364,10 @@ DOIT:
 	XOR	A
 	LD	(WHAT),A
 
+	IN	A,(0AAh)	;CAPS light
+	PUSH	AF
 	LD	HL,PSGSAV
-	LD	BC,0EA2h
+	LD	BC,10A2h	;all 16: the CODE light is in register 15
 PSG1:
 	LD	A,B
 	DEC	A
@@ -390,12 +392,13 @@ P_PRIM	EQU	$-1
 	OUT	(0A8h),A
 
 	XOR	A		;screen off
+	LD	D,A		;DE = 0 for RLOOP
+	LD	E,A
 	LD	C,1
 	CALL	VDP
 
 ; Page 3 is exchanged too, while this runs. That is safe: the code is the same
 ; in both computers, and BUF and STACK hold nothing when they are overwritten.
-	LD	DE,0
 RLOOP:
 	LD	BC,400h
 	LD	HL,BUF
@@ -407,7 +410,7 @@ RLOOP:
 	CALL	MODEQ
 	JR	Z,RCOPY
 	LD	HL,BUF
-	LD	BC,L_BUF-1
+	LD	C,L_BUF-1	;B = 0 after VWRITE
 	LDIR
 	LD	A,D		;never write to FFFFh, the slot register
 	AND	E
@@ -440,10 +443,10 @@ VLOOP:
 	LD	B,A		;for this computer: from the other one, or
 	LD	C,0		; from itself if copying
 	CALL	VREAD
-	LD	BC,0
+	LD	C,0		;B = 0 after VREAD and VWRITE
 	CALL	VREAD
-	LD	HL,BUF
-	LD	BC,40h
+	LD	L,BUF AND 0FFh	;H has not changed
+	LD	C,40h
 	CALL	VWRITE
 	LD	BC,240h
 	CALL	VWRITE
@@ -467,13 +470,15 @@ REGS1:
 	DJNZ	REGS
 
 	LD	HL,PSGSAV
-	LD	BC,0EA1h
+	LD	BC,10A1h
 PSG2:
 	LD	A,B
 	DEC	A
 	OUT	(0A0h),A
 	OUTI
 	JR	NZ,PSG2
+	POP	AF
+	OUT	(0AAh),A
 
 	POP	AF
 	JP	PO,NOINT
@@ -534,8 +539,7 @@ TICK1:
 ; The program waits in CHGET if nothing came since CHGET began
 TICK2:
 	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)
-	OR	A
+	LD	DE,(WAITP)	;carry is 0 here
 	SBC	HL,DE
 	LD	HL,WHAT
 	LD	A,(HL)

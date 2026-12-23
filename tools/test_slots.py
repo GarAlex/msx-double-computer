@@ -21,7 +21,7 @@ class Machine:
         s.seg=[bytearray(R.randbytes(16384)) for _ in range(s.n)]
         s.map=[3,2,1,0];s.a8=s.p*0x55;s.sub=[0]*4
         if s.p in exp:s.sub[s.p]=s.s*0x55
-        s.vram=bytearray(R.randbytes(131072));s.vr=[0]*64;s.latch=None;s.va=0;s.psg=bytearray(R.randbytes(16));s.pi=0;s.badw=0;s.live=0
+        s.vram=bytearray(R.randbytes(131072));s.vr=[0]*64;s.latch=None;s.va=0;s.psg=bytearray(R.randbytes(16));s.pi=0;s.ppi=0x50;s.badw=0;s.live=0
     def page(s,a):
         g=a>>14;p=s.a8>>2*g&3;q=s.sub[p]>>2*g&3 if p in s.exp else 0
         if (p,q)!=(s.p,s.s if s.p in s.exp else 0):return None
@@ -38,6 +38,7 @@ class Machine:
         else:g[a&16383]=v
     def inp(s,p):
         if p==0xA8:return s.a8
+        if p==0xAA:return s.ppi
         if p==0xA2:return s.psg[s.pi]
         if p==0x98:v=s.vram[s.vad()];s.va=(s.va+1)&16383;return v
         if p in range(0xFC,0x100):raise SystemExit('mapper port read')
@@ -48,6 +49,7 @@ class Machine:
         if z80.IFF and s.hook:s.live+=1
         if p==0xA8:s.a8=v
         elif p>=0xFC:s.map[p-0xFC]=v
+        elif p==0xAA:s.ppi=v
         elif p==0xA0:s.pi=v&15
         elif p==0xA1:s.psg[s.pi]=v
         elif p==0x98:s.vram[s.vad()]=v;s.va=(s.va+1)&16383
@@ -97,7 +99,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.2' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 5.3' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -109,18 +111,18 @@ def run(a):
         z80.push(stop);z80.r[7]=key;z80.PC=addr;z80.IFF=ei;m.hook=1
         e=go({stop,0});m.hook=0
         want(z80.IFF==(ei if other is None else other) or e!=stop,'interrupt state after hook');return e
-    def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg[:14])
-    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B93))|{0x33F8,0x33F9,0x33FA,0x33FB}|set(range(0x3B03,0x3B20))|set(range(0x2F00,0x3000)) # program, buffer, test stack
+    def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg),m.ppi
+    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B95))|{0x33F8,0x33F9,0x33FA,0x33FB}|set(range(0x3B03,0x3B20))|set(range(0x2F00,0x3000)) # program, buffer, test stack
     def same(a,b,t):
         for i in range(4):
             d=[j for j in range(16384) if a[0][i][j]!=b[0][i][j] and not(i==0 and j in skip)]
             want(not d,'%s: RAM page %d, %d bytes from %04X'%(t,i,len(d),d[0] if d else 0))
-        want(a[1]==b[1],t+': VRAM');want(a[2]==b[2],t+': PSG')
+        want(a[1]==b[1],t+': VRAM');want(a[2][:14]==b[2][:14],t+': PSG');want(a[2][15]==b[2][15],t+': CODE light');want(a[3]==b[3],t+': CAPS light')
     def dirty(k):
         for i in range(4):
             for j in range(0,0x2E00,97):
                 m.seg[i][j+0x100]=(j*k+i)&255
-        m.vram[:vsz]=random.Random(k).randbytes(vsz);m.psg[:14]=random.Random(k+9).randbytes(14)
+        m.vram[:vsz]=random.Random(k).randbytes(vsz);m.psg[:]=random.Random(k+9).randbytes(16);m.ppi=0x10 if k==3 else 0x50
     K=0xFDCC
     def req(key): # ask, then let CHGET wait for three interrupts
         hook(K,50);hook(K,key);return ready()
@@ -142,7 +144,7 @@ def run(a):
     x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
     # auto copy: on, wait for the period to end, other computer must have it off
     hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
-    hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
+    hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),*x[2:]),'auto copy')
     want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(1790<m[sy['COUNT']]|m[sy['COUNT']+1]<<8<=1800,'auto period')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')

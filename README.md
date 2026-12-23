@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.2
+## Version 5.3
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -19,6 +19,7 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
+- since 5.3 and V 0.5 each computer has its own CAPS and CODE/KANA lights
 
 ### When a swap happens
 
@@ -53,8 +54,10 @@ RAM in 3-0 and 1-2 as well. Also with the ROMs of a Yamaha AX350II.
 On a real Sanyo PHC-70FD (64 KB of RAM), 5.0 starts and correctly refuses to install.
 On a real Yamaha AX350II, 5.0 worked only partly: Logo did not work, and the DOS screen
 was damaged after a swap. 5.1 worked better, but Logo's font was damaged after using BASIC
-on the other side: the Arabic menu, see above. 5.2 fixes that in openMSX with the ROMs of
-that machine; it has not been tested on the real one yet.
+on the other side: the Arabic menu, see above. 5.2
+fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
+after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, so far tested in
+openMSX only.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -65,7 +68,7 @@ Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
 its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 
-- Same keys as 5.2. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
+- Same keys as `DC`. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
   memory each), measured in openMSX.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
@@ -76,8 +79,8 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - `DC` has the same guard since 5.1: 7 and up, or 5 and up with `V`.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: 0.2 added the SCREEN guard and 0.3 the waiting swap, and 0.4 skips the
-Arabic menu; these are tested in openMSX only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+Status: 0.2 added the SCREEN guard, 0.3 the waiting swap, 0.4 skips the Arabic menu and
+0.5 keeps the keyboard lights. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -127,7 +130,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.2 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.3 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

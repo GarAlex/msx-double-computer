@@ -1,5 +1,5 @@
 
-; Double Computer 5.2 - portable version.
+; Double Computer 5.3 - portable version.
 ;
 ; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
 ; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
@@ -35,7 +35,7 @@ LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
 PSGSAV		EQU	BUF+2*L_BUF
-SP_POINT	EQU	PSGSAV+14
+SP_POINT	EQU	PSGSAV+16
 FUN		EQU	SP_POINT+2
 MAXC		EQU	1800	;auto copy period in interrupts
 
@@ -370,7 +370,7 @@ E_RAM:
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer     version 5.2',0Dh,0Ah
+	DB	' Double computer     version 5.3',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -434,8 +434,10 @@ DOIT:
 	XOR	A
 	LD	(WHAT),A
 
+	IN	A,(0AAh)	;CAPS light
+	PUSH	AF
 	LD	HL,PSGSAV
-	LD	BC,0EA2h
+	LD	BC,10A2h	;all 16: the CODE light is in register 15
 PSG1:
 	LD	A,B
 	DEC	A
@@ -493,9 +495,8 @@ RNEXT:
 	DEC	E
 	JP	P,RLOOP
 
-	LD	A,D
-	OR	A
-	JR	Z,RDONE
+	INC	D		;1: swap, 0: copy
+	JR	NZ,RDONE
 	XOR	A		;auto copy stays with this computer only
 	LD	(AUTO-4000h),A
 RDONE:
@@ -509,15 +510,12 @@ P_SW2:
 	LD	(SSLOT),A
 	POP	AF
 	OUT	(0A8h),A
-	LD	A,D		;0: swap, FFh: copy
-	INC	A
+	LD	A,D
 	ADD	A,A
 	ADD	A,A
 	LD	(FUN),A		;4: swap, 0: copy
 
 	XOR	A		;screen off
-	LD	D,A
-	LD	E,A
 	LD	C,1
 	CALL	VDP
 	LD	DE,10000h-L_BUF	;64 KB, from the end down
@@ -528,10 +526,10 @@ VLOOP:
 	LD	B,A		;for this computer: from the other one, or
 	LD	C,0		; from itself if copying
 	CALL	VREAD
-	LD	BC,0
+	LD	C,0		;B = 0 after VREAD and VWRITE
 	CALL	VREAD
-	LD	HL,BUF
-	LD	BC,40h
+	LD	L,BUF AND 0FFh	;H has not changed
+	LD	C,40h
 	CALL	VWRITE
 	LD	BC,440h
 	CALL	VWRITE
@@ -555,13 +553,15 @@ REGS1:
 	DJNZ	REGS
 
 	LD	HL,PSGSAV
-	LD	BC,0EA1h
+	LD	BC,10A1h
 PSG2:
 	LD	A,B
 	DEC	A
 	OUT	(0A0h),A
 	OUTI
 	JR	NZ,PSG2
+	POP	AF
+	OUT	(0AAh),A
 
 	POP	AF
 	JP	PO,NOINT
@@ -617,8 +617,7 @@ TICK1:
 ; The program waits in CHGET if nothing came since CHGET began
 TICK2:
 	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)
-	OR	A
+	LD	DE,(WAITP)	;carry is 0 here
 	SBC	HL,DE
 	LD	HL,WHAT
 	LD	A,(HL)

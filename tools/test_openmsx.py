@@ -68,6 +68,9 @@ STEPS=[ # wait, action
  (7,'scr back1'),(0,'vdp one'),(0,'say {?"<";A;">"}'),(3,'scr one'),(0,'key 0x02'),(7,'vdp two2'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr two'),
  (0,'key 0x02'),(7,'say A=7'),(2,'key 0x01'),(7,'say A=8'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr copied'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr kept'),
  (0,'key 0x20'),(2,'say A=9'),(46,'say A=10'),(2,'key 0x20'),(1,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr auto'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
+# DC only: save A=31, change it, retrieve, change it again, retrieve again; then the same from a program that never waits for a key
+RSTEPS=[(0,'say A=31'),(2,'key 0x01'),(7,'say A=32'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr1'),(0,'say A=33'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr2'),
+ (0,'say NEW'),(2,'say {10 A=41:SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 IF INKEY$<>"Z" THEN 20}'),(4,'say {30 A=A+1:LINE(0,0)-(255,211),3,BF}'),(5,'say {40 GOTO 40}'),(3,'say RUN'),(5,'key 0x01'),(1,'key 0x01'),(7,'vdp game1'),(0,'type Z'),(5,'vdp game2'),(0,'key 0x40'),(1,'key 0x40'),(7,'vdp game3'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr game'),(0,'fin')]
 MSTEPS=[(12,'install'),(14,'other'),(0,'say {10 ON ERROR GOTO 90}'),(3,'say {20 FOR I=0 TO 12:K=0}'),(4,'say {30 SCREEN I}'),(3,'say {40 POKE &HD000+I,K:NEXT:SCREEN 0:END}'),
  (5,'say {90 K=ERR:RESUME 40}'),(4,'say RUN'),(15,'modes'),(0,'other'),(0,'say NEW'),(3,'other'),(0,'say {SCREEN 3+5}'),(4,'scr refused'),(0,'say {CLS:SCREEN ,2:PRINT "<";5;">"}'),(5,'scr comma'),(0,'other'),
  (0,'key 0x02'),(7,'say {CLS:PRINT "<";6;">"}'),(4,'scr two'),(0,'fin')]
@@ -122,7 +125,7 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.5' if v else 'version5.3'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.5' if v else 'version5.4'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
@@ -140,7 +143,7 @@ def run(it):
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS}.get(kind,STEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS}.get(kind,STEPS if v or kb==64 else STEPS[:-1]+RSTEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
         try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
@@ -175,6 +178,9 @@ def run(it):
     if kb==64 and not v:want('mapped RAM' in s.get('start',''),'no refusal message');want('=vars 201' in log,'hook installed');return name,bad
     want(ver in sq('start'),'start message');want(ver in sq('swap1') and 'A=1' not in s.get('swap1',''),'computer 2 starts')
     for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('auto','9'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
+    if not v:
+        for n,x in (('retr1','31'),('retr2','31'),('game','41')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
+        g=[regs.get(k,['']*6) for k in('game1','game2','game3')];want(g[0][0]=='6' and g[0][2]!=g[1][2] and g[0]==g[2],'game picture retrieved: %s'%g)
     a,b,c=(regs.get(k,['']*6) for k in('two','one','two2'))
     want(regs.get('busy',[''])[0]=='6','a busy program is not swapped by the first press')
     want(a[0]=='6','screen 5 on computer 2');want(b[0]!='6','text screen on computer 1');want(c[:4]==a[:4],'screen 5, sound and picture restored: %s %s'%(a,c));want(b[1]!=a[1],'separate sound')

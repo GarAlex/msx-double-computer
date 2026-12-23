@@ -1,5 +1,5 @@
 
-; Double Computer 5.3 - portable version.
+; Double Computer 5.4 - portable version.
 ;
 ; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
 ; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
@@ -8,16 +8,20 @@
 ; A swap loses the VRAM address the program was writing to, and the VDP cannot
 ; tell it. So a swap or copy waits until the program waits for a key in CHGET.
 ; Pressing the same keys again does it at once.
+;
+; The program has two parts. Part 1 is in page 3 of the running computer. The same
+; place in the sleeping computer is never exchanged, so it holds part 2, different
+; code. Part 1 switches that mapper page (4) into page 2 and part 2 runs there, at
+; DEST-4000h. Part 2 does the exchange itself through pages 0 and 1.
+;
+;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
+;	FAEAh	VARS		each computer has its own, exchanged
 
 KEY_HOOK	EQU	0FDCCh	;H.KEYC
 INT_HOOK	EQU	0FD9Ah	;H.KEYI
 CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
 PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
 GETPNT		EQU	0F3FAh	;keyboard buffer: next character
-DEST2		EQU	0FB03h	;RS-232 work area; FB20h up belongs to the disk
-L_DEST2		EQU	29
-DEST3		EQU	0FFD9h	;unused, before RG8SAV
-L_DEST3		EQU	14
 WAIT		EQU	3	;interrupts CHGET must have waited
 RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
 SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
@@ -32,12 +36,18 @@ RG8SAV		EQU	0FFE7h
 SSLOT		EQU	0FFFFh
 DEST		EQU	0F975h
 LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
+L_VARS		EQU	11
+VARS		EQU	LIMIT-L_VARS
+SLEEP		EQU	4	;mapper page 3 of the sleeping computer
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
 PSGSAV		EQU	BUF+2*L_BUF
 SP_POINT	EQU	PSGSAV+16
-FUN		EQU	SP_POINT+2
+PPISAV		EQU	SP_POINT+2
 MAXC		EQU	1800	;auto copy period in interrupts
+COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
+SWAP		EQU	49
+RETR		EQU	54
 
 	.z80
 
@@ -70,22 +80,6 @@ NEW:
 	JP	NZ,FAIL
 
 	CALL	OPTIONS
-
-	XOR	A		;are the two small areas free?
-	LD	HL,DEST2
-	LD	B,L_DEST2
-FREE2:
-	OR	(HL)
-	INC	HL
-	DJNZ	FREE2
-	LD	HL,DEST3
-	LD	B,L_DEST3
-FREE3:
-	OR	(HL)
-	INC	HL
-	DJNZ	FREE3
-	LD	DE,E_RS
-	JP	NZ,FAIL
 
 ; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
 ; they must all be in that slot.
@@ -164,13 +158,9 @@ MT4:
 	LD	DE,PROGRAM
 	LD	BC,LEN
 	LDIR
-	LD	HL,S2
-	LD	DE,DEST2
-	LD	BC,LEN2
-	LDIR
-	LD	HL,S3
-	LD	DE,DEST3
-	LD	BC,LEN3
+	LD	HL,SV
+	LD	DE,VARS
+	LD	BC,L_VARS
 	LDIR
 	LD	A,(V_PRIM)
 	LD	(P_PRIM),A
@@ -180,8 +170,8 @@ MT4:
 	OR	A
 	JR	NZ,BIG
 	LD	A,3Fh
-	LD	(P_SIZE),A
-	LD	A,5		;V: 16 KB, SCREEN 0-4
+	LD	(I_SIZE),A	;V: 16 KB, SCREEN 0-4
+	LD	A,5
 	LD	(P_MODE),A
 BIG:
 	LD	A,(V_EXP)
@@ -196,6 +186,14 @@ EXPANDED:
 	LD	A,(V_REST)
 	OR	A
 	CALL	NZ,CHECK
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,S2
+	LD	DE,PART2
+	LD	BC,LEN2
+	LDIR
+	LD	A,1
+	OUT	(0FEh),A
 	LD	HL,KEY_HOOK
 	LD	DE,OLDKEY
 	LD	BC,5
@@ -235,7 +233,7 @@ SETM:
 
 	LD	A,(V_REST)
 	OR	A
-	LD	A,48
+	LD	A,COPY
 	CALL	Z,DOIT		;computer 2 starts from here too
 	EI
 	LD	DE,MESS
@@ -325,13 +323,13 @@ OP2:
 	LD	(V_BANK),A
 	JR	OP1
 
-; R: the second computer must hold the same program
+; R: the second computer must be there, with the same part 2
 CHECK:
-	LD	A,4
+	LD	A,SLEEP
 	OUT	(0FEh),A
-	LD	HL,ASK
-	LD	DE,ASK-4000h
-	LD	BC,TICK-ASK
+	LD	HL,S2
+	LD	DE,PART2
+	LD	BC,P_SIZE-PART2
 CH1:
 	LD	A,(DE)
 	CPI
@@ -361,8 +359,6 @@ E_DOS2:
 	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
 E_MSX2:
 	DB	'For MSX-2 only',0Dh,0Ah,'$'
-E_RS:
-	DB	'A cartridge uses the memory this needs',0Dh,0Ah,'$'
 E_VRAM:
 	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
 E_RAM:
@@ -370,11 +366,12 @@ E_RAM:
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer     version 5.3',0Dh,0Ah
+	DB	' Double computer     version 5.4',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
+	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
 	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
 
 S	EQU	$
@@ -391,16 +388,18 @@ PROGRAM:
 	XOR	A
 	LD	(GRAPH),A
 	LD	A,B
-	AND	0FEh
-	CP	48		;48: SHIFT, 49: CTRL
-	LD	A,B
+	CP	COPY
+	JR	Z,ASK
+	CP	SWAP
+	JR	Z,ASK
+	LD	B,SWAP		;hide F1 and F2 from the program, they would type
+	CP	RETR		; their text
 	JR	Z,ASK
 	CP	53		;F1
 	JR	NZ,OLDKEY
 	LD	A,(AUTO)
 	CPL
 	LD	(AUTO),A
-	LD	B,49		;hide F1 from the program, it would type its text
 	JR	PASS
 SETG:
 	LD	(GRAPH),A
@@ -417,25 +416,144 @@ ASK:
 	LD	(HL),A
 	POP	HL
 	JR	NZ,PASS
-; A = 49: swap, 48: copy this computer to the other one.
+; A = SWAP, COPY this computer to the other one, or RETRieve the other one: copy
+; it to this one and keep it.
 DOIT:
-	CP	49		;carry = copy
 ; Both computers stop and go on with the same stack frame. The BIOS calls
 ; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
 	PUSH	HL
-	LD	A,I		;P/V = interrupts on, carry is kept
+	LD	C,A
+	LD	A,I		;P/V = interrupts on
 	DI
 	PUSH	AF
-	SBC	A,A
-	LD	D,A		;D = mode
 	XOR	A
 	LD	(WHAT),A
-
-	IN	A,(0AAh)	;CAPS light
+	IN	A,(0A8h)
 	PUSH	AF
+	LD	A,(SSLOT)
+	CPL
+	PUSH	AF
+	LD	(SP_POINT),SP
+	LD	A,0
+P_SEC	EQU	$-1
+P_SW1:
+	LD	(SSLOT),A
+	LD	A,0
+P_PRIM	EQU	$-1
+	OUT	(0A8h),A
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	JP	PART2		;C = request
+RDONE:
+	LD	A,1
+	OUT	(0FEh),A
+	LD	SP,(SP_POINT)
+	POP	AF
+P_SW2:
+	LD	(SSLOT),A
+	POP	AF
+	OUT	(0A8h),A
+	POP	AF
+	JP	PO,NOINT
+	EI
+NOINT:
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+	RET
+
+TICK:
+	LD	A,(AUTO)
+	OR	A
+	JR	Z,TICK2
+	LD	HL,(COUNT)
+	DEC	HL
+	LD	A,H
+	OR	L
+	JR	NZ,TICK1
+	LD	A,COPY
+	LD	(WHAT),A
+	LD	HL,MAXC
+TICK1:
+	LD	(COUNT),HL
+; The program waits in CHGET if nothing came since CHGET began
+TICK2:
+	LD	HL,(PUTPNT)
+	LD	DE,(WAITP)	;carry is 0 here
+	SBC	HL,DE
+	LD	HL,WHAT
+	LD	A,(HL)
+	INC	HL		;DELAY
+	JR	NZ,BUSY
+	OR	A
+	JR	Z,BUSY
+	DEC	(HL)
+	JR	NZ,OLDINT
+	CALL	DOIT
+BUSY:
+	LD	(HL),WAIT
+OLDINT:
+	DS	5,0C9h
+
+; SCREEN statement: refuse modes that need more VRAM than one computer has
+GUARD:
+	PUSH	HL
+	PUSH	AF
+	CP	','		;SCREEN ,n
+	JR	Z,GOOD
+	CALL	GETBYT
+	CP	7
+P_MODE	EQU	$-1
+	JP	NC,FCERR
+GOOD:
+	POP	AF
+	POP	HL
+	RET
+
+; Start of CHGET
+CHGE:
+	PUSH	HL
+	LD	HL,(GETPNT)
+	LD	(WAITP),HL
+	POP	HL
+OLDCHG:
+	DS	5,0C9h
+
+TOP	EQU	$
+
+	.dephase
+
+LEN	EQU	$-S
+SV	EQU	$
+
+	.phase	VARS
+
+GRAPH:	DB	0
+AUTO:	DB	0
+COUNT:	DW	MAXC
+WHAT:	DB	0
+DELAY:	DB	WAIT
+WAITP:	DW	0
+	DS	LIMIT-$
+
+	.dephase
+
+S2	EQU	$
+
+; Part 2. It runs in page 2, from the sleeping computer's memory. Interrupts are off
+; and all pages are RAM. Its variables and stack are not exchanged.
+	.phase	DEST-4000h
+
+PART2:
+	LD	SP,STACK2
+	LD	A,C
+	LD	(REQ),A
+	IN	A,(0AAh)	;CAPS light
+	LD	(PPISAV),A
 	LD	HL,PSGSAV
 	LD	BC,10A2h	;all 16: the CODE light is in register 15
 PSG1:
@@ -444,95 +562,72 @@ PSG1:
 	OUT	(0A0h),A
 	INI
 	JR	NZ,PSG1
+	LD	A,(AUTO)
+	LD	(AUTO2),A
 
-	IN	A,(0A8h)
-	PUSH	AF
-	LD	A,(SSLOT)
-	CPL
-	PUSH	AF
-	LD	(SP_POINT),SP
-
-	LD	A,0
-P_SEC	EQU	$-1
-P_SW1:
-	LD	(SSLOT),A
-	LD	A,0
-P_PRIM	EQU	$-1
-	OUT	(0A8h),A
-
-; No stack from here: page 3 itself is exchanged by the last pass
 	LD	E,3
 RLOOP:
 	LD	A,E
-	OUT	(0FDh),A
+	OUT	(0FCh),A
 	ADD	A,4
-	OUT	(0FEh),A
-	LD	A,D
-	EXX
-	LD	HL,4000h
-	LD	DE,8000h
+	OUT	(0FDh),A
+	LD	HL,0
+	LD	BC,4000h
+	LD	A,E
 	OR	A
-	JR	Z,RSWAP
-	LD	B,H
-	LD	C,L
-	LDIR
-	JR	RNEXT
-RSWAP:
-	LD	B,(HL)
-	LD	A,(DE)
-	LD	(HL),A
-	LD	A,B
-	LD	(DE),A
-	INC	E
-	INC	L
-	JR	NZ,RSWAP
-	INC	D
-	INC	H
-	BIT	7,H
-	JR	Z,RSWAP
-RNEXT:
-	EXX
+	JR	NZ,RLAST
+	LD	BC,DEST-0C000h	;page 3: leave out the program
+	CALL	MOVE
+	LD	HL,VARS-0C000h
+	LD	BC,0-VARS
+RLAST:
+	CALL	MOVE
 	DEC	E
 	JP	P,RLOOP
 
-	INC	D		;1: swap, 0: copy
-	JR	NZ,RDONE
-	XOR	A		;auto copy stays with this computer only
-	LD	(AUTO-4000h),A
-RDONE:
-	LD	A,2
-	OUT	(0FDh),A
+	LD	A,(REQ)
+	CP	SWAP
+	JR	Z,RPAGES
+	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
+	LD	(AUTO),A
+	JR	NC,RPAGES
+	XOR	A		;copy: auto copy stays with this computer only
+	LD	(AUTO-8000h),A
+RPAGES:
+	LD	A,3
+	OUT	(0FCh),A
 	DEC	A
-	OUT	(0FEh),A
-	LD	SP,(SP_POINT)
-	POP	AF
-P_SW2:
-	LD	(SSLOT),A
-	POP	AF
-	OUT	(0A8h),A
-	LD	A,D
-	ADD	A,A
-	ADD	A,A
-	LD	(FUN),A		;4: swap, 0: copy
+	OUT	(0FDh),A
 
 	XOR	A		;screen off
 	LD	C,1
 	CALL	VDP
+	LD	A,(REQ)
+	SUB	COPY
+	JR	Z,FROM
+	LD	A,4
+FROM:
+	LD	(SOURCE),A	;0: this screen, 4: the other one
 	LD	DE,10000h-L_BUF	;64 KB, from the end down
 P_SIZE	EQU	$-1
 VLOOP:
 	LD	HL,BUF
-	LD	A,(FUN)
-	LD	B,A		;for this computer: from the other one, or
-	LD	C,0		; from itself if copying
+	LD	A,(SOURCE)
+	LD	B,A
+	LD	C,0
 	CALL	VREAD
-	LD	C,0		;B = 0 after VREAD and VWRITE
-	CALL	VREAD
+	CALL	ISSWAP
+	LD	BC,0
+	CALL	Z,VREAD
 	LD	L,BUF AND 0FFh	;H has not changed
+	LD	A,(SOURCE)
+	XOR	4
+	LD	B,A
 	LD	C,40h
 	CALL	VWRITE
+	CALL	ISSWAP
 	LD	BC,440h
-	CALL	VWRITE
+	CALL	Z,VWRITE
 	LD	HL,-L_BUF
 	ADD	HL,DE
 	EX	DE,HL
@@ -560,17 +655,47 @@ PSG2:
 	OUT	(0A0h),A
 	OUTI
 	JR	NZ,PSG2
-	POP	AF
+	LD	A,(PPISAV)
 	OUT	(0AAh),A
+	JP	RDONE
 
-	POP	AF
-	JP	PO,NOINT
-	EI
-NOINT:
-	POP	HL
+ISSWAP:
+	LD	A,(REQ)
+	CP	SWAP
+	RET
+
+; Exchange or copy BC bytes at HL, a window in page 0 on this computer, with the
+; same place in page 1, the other computer
+MOVE:
+	PUSH	DE
+	LD	D,H
+	LD	E,L
+	SET	6,D
+	CALL	ISSWAP
+	JR	Z,MSWAP
+	JR	C,MCOPY
+	EX	DE,HL
+MCOPY:
+	LDIR
 	POP	DE
-	POP	BC
-	POP	AF
+	RET
+MSWAP:
+	LD	A,(DE)
+	LDI
+	DEC	HL
+	LD	(HL),A
+	INC	HL
+	JP	PE,MSWAP
+	POP	DE
+	RET
+
+VREAD:
+	CALL	ADDR
+	INIR
+	RET
+VWRITE:
+	CALL	ADDR
+	OTIR
 	RET
 
 ; VRAM address: DE + 16 KB * B, C = 40h to write
@@ -600,111 +725,25 @@ VDP:
 	OUT	(99h),A
 	RET
 
-TICK:
-	LD	A,(AUTO)
-	OR	A
-	JR	Z,TICK2
-	LD	HL,(COUNT)
-	DEC	HL
-	LD	A,H
-	OR	L
-	JR	NZ,TICK1
-	LD	A,48
-	LD	(WHAT),A
-	LD	HL,MAXC
-TICK1:
-	LD	(COUNT),HL
-; The program waits in CHGET if nothing came since CHGET began
-TICK2:
-	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)	;carry is 0 here
-	SBC	HL,DE
-	LD	HL,WHAT
-	LD	A,(HL)
-	INC	HL		;DELAY
-	JR	NZ,BUSY
-	OR	A
-	JR	Z,BUSY
-	DEC	(HL)
-	JR	NZ,OLDINT
-	CALL	DOIT
-BUSY:
-	LD	(HL),WAIT
-OLDINT:
-	DS	5,0C9h
-
-VARS:
-GRAPH:	DB	0
-AUTO:	DB	0
-COUNT:	DW	MAXC
-WHAT:	DB	0
-DELAY:	DB	WAIT
-WAITP:	DW	0
-TOP	EQU	$
-
-	.dephase
-
-LEN	EQU	$-S
-S2	EQU	$
-
-	.phase	DEST2
-
-; SCREEN statement: refuse modes that need more VRAM than one computer has
-GUARD:
-	PUSH	HL
-	PUSH	AF
-	CP	','		;SCREEN ,n
-	JR	Z,GOOD
-	CALL	GETBYT
-	CP	7
-P_MODE	EQU	$-1
-	JP	NC,FCERR
-GOOD:
-	POP	AF
-	POP	HL
-	RET
-
-VREAD:
-	CALL	ADDR
-	INIR
-	RET
-VWRITE:
-	CALL	ADDR
-	OTIR
-	RET
-
 TOP2	EQU	$
+
+; Used only while part 2 runs
+REQ	EQU	TOP2
+SOURCE	EQU	TOP2+1
+AUTO2	EQU	TOP2+2
+STACK2	EQU	VARS-4000h	;down from here
+L_STACK	EQU	16
 
 	.dephase
 
 LEN2	EQU	$-S2
-S3	EQU	$
+I_SIZE	EQU	P_SIZE-PART2+S2
 
-	.phase	DEST3
-
-; Start of CHGET
-CHGE:
-	PUSH	HL
-	LD	HL,(GETPNT)
-	LD	(WAITP),HL
-	POP	HL
-OLDCHG:
-	DS	5,0C9h
-
-TOP3	EQU	$
-
-	.dephase
-
-LEN3	EQU	$-S3
-
-	IF	TOP GT LIMIT
+	IF	TOP GT VARS
 	.ERROR TOO LONG
 	ENDIF
-	IF	TOP2 GT DEST2+L_DEST2
+	IF	TOP2+3 GT STACK2-L_STACK
 	.ERROR TOO LONG 2
-	ENDIF
-	IF	TOP3 GT DEST3+L_DEST3
-	.ERROR TOO LONG 3
 	ENDIF
 
 	END

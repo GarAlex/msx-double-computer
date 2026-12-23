@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.3
+## Version 5.4
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -16,10 +16,28 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
 - swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
+- retrieve: GRAPH then F2, new in 5.4 (`DC` only), see "Save slot"
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
 - since 5.3 and V 0.5 each computer has its own CAPS and CODE/KANA lights
+
+### Save slot
+
+Copy (GRAPH then SHIFT) puts this computer into the other one. Retrieve (GRAPH then F2)
+brings it back and keeps the copy, so it can be repeated. Useful in difficult games: copy
+before the hard part, retrieve after a mistake. Most games never wait for a key in the
+BIOS, so press the keys twice there. Retrieve replaces this computer with whatever is in
+the other one.
+
+### Two parts
+
+The program used to sit twice in memory, once in each computer, and the copy in the
+sleeping one did nothing. Idea by Ted Chary: use it. Since 5.4 that place is not exchanged
+and holds a second part with different code, which runs there in page 2 while it does the
+swap. Part 1 now has 159 free bytes and part 2 has 64; 5.3 had 4 in all. The two small
+system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX a swap
+takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
 ### When a swap happens
 
@@ -41,8 +59,8 @@ screen and font with `DC`, its RAM with `DCV`. Since 5.2 and V 0.4 the menu is s
 and BASIC starts directly. Without Double Computer the menu works as before. The
 built-in Arabic programs may use such modes too and are not safe with Double Computer.
 
-The palette is not saved. Both programs use two small system areas (FB03h, RS-232, and
-FFD9h) and refuse to start if a cartridge already uses them.
+The palette is not saved. `DCV` uses two small system areas (FB03h, RS-232, and FFD9h) and
+refuses to start if a cartridge already uses them; so did `DC` up to 5.3.
 
 Not included yet: saving and loading a computer to a file (3.1 and 4.2), see TODO.
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
@@ -57,7 +75,7 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now.
+light is right on the real machine now. 5.4 is tested only in openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -120,13 +138,15 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Retrieve, GRAPH then F2: copy the other computer back to this one and keep it. With copy
-  (GRAPH then SHIFT) the other computer works as a save slot, useful in difficult games.
+- Test 5.4 on a real machine
+- `DCV`: two parts and retrieve there too, done separately, because its second part sleeps
+  in video memory and cannot run there
+- Then one program for both: it checks the machine and installs the method that fits
 - Auto copy waits until the program waits for a key, so in most games it never happens
-- Save and load a computer with hotkeys, as in 4.2, so the other computer does not have to
-  be in MSX-DOS. There is no room for this in the resident part yet.
-- Or a separate MSX-DOS program for the other, sleeping computer: `DCFILE /SAVE NAME.DC`
-  and `DCFILE /LOAD NAME.DC`
+- Save and load the sleeping computer from the command line, as options of the same
+  program: `/SAVE NAME.DC` and `/LOAD NAME.DC`. Without them it installs.
+- Save and load with hotkeys, as in 4.2, so the other computer does not have to be in
+  MSX-DOS
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
   too, so it needs at least 144 KB, in practice 256 KB
 - More than two computers, or several save slots, with a 512 KB mapper
@@ -134,14 +154,14 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.3 and V 0.5, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.4 and V 0.5, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.3 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.4 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

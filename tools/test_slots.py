@@ -99,7 +99,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.3' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 5.4' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -112,12 +112,18 @@ def run(a):
         e=go({stop,0});m.hook=0
         want(z80.IFF==(ei if other is None else other) or e!=stop,'interrupt state after hook');return e
     def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg),m.ppi
-    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B95))|{0x33F8,0x33F9,0x33FA,0x33FB}|set(range(0x3B03,0x3B20))|set(range(0x2F00,0x3000)) # program, buffer, test stack
+    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3BA4))|{0x33F8,0x33F9,0x33FA,0x33FB}|set(range(0x2F00,0x3000)) # program, buffer, keyboard pointers, test stack
     def same(a,b,t):
         for i in range(4):
             d=[j for j in range(16384) if a[0][i][j]!=b[0][i][j] and not(i==0 and j in skip)]
             want(not d,'%s: RAM page %d, %d bytes from %04X'%(t,i,len(d),d[0] if d else 0))
         want(a[1]==b[1],t+': VRAM');want(a[2][:14]==b[2][:14],t+': PSG');want(a[2][15]==b[2][15],t+': CODE light');want(a[3]==b[3],t+': CAPS light')
+    P1,P2=slice(0x3975,sy['TOP']&16383),slice(0x3975,0x3975+sy['TOP2']-sy['PART2'])
+    parts=bytes(m.seg[0][P1]),bytes(m.seg[4][P2])
+    def intact(t):want((bytes(m.seg[0][P1]),bytes(m.seg[4][P2]))==parts,t+': program changed')
+    u,w=0x3975+sy['TOP2']-sy['PART2'],0x3AEA # variables and stack of part 2
+    def other():q=[bytes(q) for q in m.seg[4:8]];q[0]=q[0][:u]+bytes(w-u)+q[0][w:];return q,bytes(m.vram[65536:65536+vsz]) # the sleeping computer
+    want(parts[0]!=parts[1][:len(parts[0])],'two different parts')
     def dirty(k):
         for i in range(4):
             for j in range(0,0x2E00,97):
@@ -146,6 +152,27 @@ def run(a):
     hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
     hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),*x[2:]),'auto copy')
     want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(1790<m[sy['COUNT']]|m[sy['COUNT']+1]<<8<=1800,'auto period')
+    m[sy['AUTO']]=0;intact('swap and copy')
+    # retrieve: this computer becomes the other one, which stays as it is, also the second time
+    dirty(3);good=state();now(48);same(good,state(),'save');kept=other()
+    for i,k in enumerate((5,7)):
+        dirty(k);a=i*255;m[sy['AUTO']]=a;m[sy['COUNT']+1]=9
+        if i:now(54)
+        else:hook(K,50);want(hook(K,54)==0xEEEE and z80.r[7]==49,'F2 is hidden from the program');m.sus=1;ready()
+        same(good,state(),'retrieve %d'%(i+1));want(other()==kept,'retrieve %d changed the saved computer'%(i+1));want(m[sy['AUTO']]==a,'auto copy setting after retrieve')
+        want([m.vr[j] for j in range(8)]==[0x60+j for j in range(8)],'VDP registers after retrieve');want(z80.SP==0xEFE0,'stack after retrieve')
+    m[sy['AUTO']]=0;dirty(5);y=state();now(49);same(good,state(),'swap after retrieve');now(49);same(y,state(),'swap back after retrieve');intact('retrieve')
+    if not small:
+        # R after a reset: page 3 of this computer is new, the other computer is still there. Then damage part 2: R must refuse
+        for bad in (0,1):
+            if bad:m.seg[4][0x3980]^=255
+            m.a8=m.p*0x55
+            if m.p in exp:m.sub[m.p]=m.s*0x55
+            for h in (0xFDCC,0xFD9A,0xFDC2,0xFFC0):poke(h,*[0xC9]*5)
+            poke(0x3975+0xC000,*[0]*384);poke(0xFAFC,0x8D);poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);poke(0x80,2,32,82,13);poke(0x100,*com)
+            k=other();out.clear();z80.SP=0xEFF0;z80.PC=0x100;go({0});t=''.join(out)
+            if bad:want('No second' in t and m[0xFDCC]==0xC9 and other()==k,'R with a damaged second computer');continue
+            want('version 5.4' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')
@@ -161,8 +188,9 @@ def main():
         if 'No Fatal error' not in p.stdout:sys.exit(p.stdout+p.stderr)
         subprocess.run([sys.executable,here+'/rel.py',d+'/SRC.REL',d+'/o'],check=True)
         com=open(d+'/o','rb').read();prn=open(d+'/SRC.PRN',encoding='latin1').read()
-    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s.*\b%s\b'%k if k=='TOP' else r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','TOP')}
-    print('%d bytes, resident part ends at %04X (limit FAF5), %d free'%(len(com),sy['TOP'],0xFAF5-sy['TOP']))
+    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','PART2')}
+    for k in('TOP','TOP2'):sy[k]=int(re.search(r'^\s+([0-9A-F]{4})\s+%s\s+EQU\s'%k,prn,re.M)[1],16)
+    print('%d bytes; part 1: %d of 373 bytes, part 2: %d of 354'%(len(com),sy['TOP']-0xF975,sy['TOP2']-sy['PART2']))
     jobs=[(k,v,com,sy) for k,v in {**OK,**BAD}.items()];bad=0
     with ProcessPoolExecutor(min(6,os.cpu_count() or 2)) as ex:
         for n,e in ex.map(run,jobs):

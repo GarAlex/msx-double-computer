@@ -1,0 +1,120 @@
+; Save the system ROMs of a Yamaha AX350II to files of 16 KB each, for testing
+; in an emulator. Runs under MSX-DOS 1. Needs 144 KB free on the disk.
+
+RDSLT	EQU	000Ch
+EXPTBL	EQU	0FCC1h
+BUF	EQU	4000h
+
+	.z80
+
+	LD	A,(EXPTBL)
+	LD	HL,EXPTBL+3
+	AND	(HL)
+	LD	DE,E_SLOT
+	JP	P,LAST		;slots 0 and 3 must be expanded
+	LD	DE,HELLO
+	CALL	PRINT
+	LD	IX,TABLE
+FILE:
+	LD	A,(IX+0)
+	OR	A
+	LD	DE,DONE
+	JP	Z,LAST
+	PUSH	IX
+	POP	HL
+	INC	HL
+	INC	HL
+	LD	DE,FCB+1
+	LD	BC,11
+	LDIR
+	LD	H,D		;clear the rest of the FCB
+	LD	L,E
+	LD	(HL),0
+	INC	DE
+	LD	BC,24
+	LDIR
+	LD	DE,FCB+1
+	CALL	PRINT		;the 0 above is replaced below
+	LD	H,(IX+1)
+	LD	L,0
+	LD	DE,BUF
+READ:
+	PUSH	IX
+	PUSH	HL
+	PUSH	DE
+	LD	A,(IX+0)
+	CALL	RDSLT
+	POP	DE
+	POP	HL
+	POP	IX
+	LD	(DE),A
+	INC	HL
+	INC	DE
+	LD	A,D
+	CP	80h
+	JR	NZ,READ
+	EI
+	LD	DE,BUF
+	LD	C,1Ah
+	CALL	BDOS
+	LD	C,16h
+	CALL	FCBCALL
+	LD	HL,1
+	LD	(FCB+14),HL
+	LD	HL,4000h
+	LD	C,26h
+	CALL	FCBCALL
+	LD	C,10h
+	CALL	FCBCALL
+	LD	DE,13
+	ADD	IX,DE
+	JR	FILE
+
+FCBCALL:
+	LD	DE,FCB
+	CALL	BDOS
+	OR	A
+	RET	Z
+	POP	HL
+	LD	DE,E_DISK
+LAST:
+	LD	C,9
+	CALL	5
+	JP	0
+BDOS:
+	PUSH	IX
+	CALL	5
+	POP	IX
+	RET
+PRINT:
+	LD	A,'$'
+	LD	(FCB+12),A
+	LD	C,9
+	CALL	BDOS
+	LD	DE,CRLF
+	LD	C,9
+	CALL	BDOS
+	XOR	A
+	LD	(FCB+12),A
+	RET
+
+; slot, high byte of the address, file name
+TABLE:
+	DB	80h,00h,'SLOT00P0ROM'	;BIOS
+	DB	80h,40h,'SLOT00P1ROM'	;BASIC
+	DB	87h,00h,'SLOT31P0ROM'	;sub ROM
+	DB	87h,40h,'SLOT31P1ROM'	;disk ROM
+	DB	84h,40h,'SLOT01P1ROM'	;Arabic
+	DB	84h,80h,'SLOT01P2ROM'
+	DB	88h,40h,'SLOT02P1ROM'	;Sakhr word processor
+	DB	88h,80h,'SLOT02P2ROM'
+	DB	8Ch,80h,'SLOT03P2ROM'
+	DB	0
+HELLO:	DB	'Saving 9 ROM files, please wait$'
+DONE:	DB	'All 9 files saved$'
+E_SLOT:	DB	'This is not the AX350II slot layout$'
+E_DISK:	DB	'Disk error or disk full$'
+CRLF:	DB	0Dh,0Ah,'$'
+FCB:	DS	37
+
+	END

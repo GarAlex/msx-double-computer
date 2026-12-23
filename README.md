@@ -87,8 +87,10 @@ with MSX2 and MSX2+ BIOS.
 ## Authors
 
 - **Ted Chary** and **Igor "Garry" Nosyrev** wrote the first version (1989).
-- **Rst7** (Dmitry Oparin) improved the later versions with Ted Chary (1992). He
-  was later known on the ZX Spectrum scene as a coder in Code Busters.
+- **Rst7** (Dmitry Oparin) improved the later versions with Ted Chary (1992). He was
+  later known on the ZX Spectrum scene as a coder in Code Busters: see his pages on
+  [Demozoo](https://demozoo.org/sceners/8962/) and
+  [ZX-Art](https://zxart.ee/rus/avtory/r/rst7/).
 
 No license has been chosen yet.
 

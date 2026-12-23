@@ -1,6 +1,6 @@
 
 SLOT		EQU	8FH
-L_BUF		EQU	128
+L_BUF		EQU	32
 KEY_HOOK	EQU	0FDCCh
 SECOND		EQU	0FBEBh
 MODE		EQU	0FAFCh
@@ -27,7 +27,7 @@ PERR:
 	LD	A,(MODE)
 	CP	4
 	JR	NZ,PERR
-	LD	A,0
+	LD	A,2
 	LD	(MODE),A
  	LD	A,0C9H
 	LD	(0FD9AH),A
@@ -75,7 +75,7 @@ ERR:
 	DB	'For MSX-2 only$'
 
 MESS:
-	DB	' Double computer     version 2.9',0Dh,0Ah
+	DB	' Double computer     version 2.9/5',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP : ',0Dh,0Ah
@@ -92,10 +92,18 @@ PROGRAM:
 	LD	B,A
 	CP	50
         JR	Z,RET?
+	LD	D,1
 	CP	49
 	JR	Z,SEL
+	INC	D
 	CP	48
-	JR	Z,SEL2
+	JR	Z,SEL
+	INC	D
+	CP	47
+	JR	Z,SEL
+	INC	D
+	CP	46
+	JR	Z,SEL
 
 	XOR	A
 RET?:
@@ -106,16 +114,6 @@ SAVHOOK:
 
 GRAPH:	DB	0
 
-SEL2:
-	LD	A,(GRAPH)
-	OR	A
-	LD	A,B
-	JR	Z,SAVHOOK
-	XOR	A
-	LD	(GRAPH),A
-	LD	A,B
-	JP	MAKECOMP
-
 SEL:
 	LD	A,(GRAPH)
 	OR	A
@@ -124,8 +122,16 @@ SEL:
 	XOR	A
 	LD	(GRAPH),A
 	LD	A,B
+	DEC	D
+	JP	Z,AAAA		;d=1
+	DEC	D
+	JP	z,MAKECOMP     	;d=2
+	DEC	D
+	JP	z,@COPY		;d=3	
+	JP	@SWAP		;d=4
 
 AAAA:
+	LD	A,B
 	DI
 	PUSH	AF
 	PUSH	BC
@@ -199,21 +205,7 @@ LLOOP:
         LD	SP,(SP_POINT)
 
 	CALL	PSGSWAP
-L1:
-	LD	HL,0
-	LD	BC,128
-L2:
-	PUSH	BC
-	PUSH	HL
-	CALL	VSWAP
-	POP	HL
-	LD	DE,L_BUF
-	ADD	HL,DE
-	POP	BC
-	DEC	BC
-	LD	A,B
-	OR	C
-	JR	NZ,L2
+	CALL	@SWAP
 
 	LD	HL,0F3DFh
 	LD	BC,24 * 256
@@ -244,6 +236,33 @@ LR01:
 
 	RET
 
+
+@SWAP:
+	LD	A,4
+	LD	(BANKA),A
+
+L1:
+	LD	HL,0
+	LD	BC,512
+L2:
+	PUSH	BC
+	PUSH	HL
+	CALL	VSWAP
+	POP	HL
+	LD	DE,L_BUF
+	ADD	HL,DE
+	POP	BC
+	DEC	BC
+	LD	A,B
+	OR	C
+	JR	NZ,L2
+
+	LD	A,(BANKA)	; Обмен происходит
+	DEC	A		; для банок #3-#0
+	LD	(BANKA),A
+	JR	NZ,L1
+	RET
+
 NEWA:
 	LD	HL,0FFE7h
 	RET
@@ -260,7 +279,7 @@ VDP:
 
 VSWAP:
 	EX	DE,HL
-	LD	BC,100H
+	LD	BC,400H
 	CALL	ADDR
 	LD	HL,BUF
 	LD	BC,98H+256*L_BUF
@@ -275,30 +294,33 @@ VSWAP:
 	LD	HL,BUF
 	LD	BC,98H+256*L_BUF
 	OTIR
-	LD	BC,140H
+	LD	BC,440H
 	CALL	ADDR
 	LD	HL,BUF+L_BUF
 	LD	BC,98H+256*L_BUF
 	OTIR
 	RET
 
-ADDR:
-	LD	A,B
+ADDR:				; Установка адреса VRAM
+	LD	A,(BANKA)	; по номеру банки BANKA
+	ADD	A,B		; по смещению в B ( кол-во банок )
+	DEC	A
 	OUT	(99H),A
 	LD	A,8EH
 	NOP
 	NOP
 	OUT	(99H),A
-	LD	A,E
+	LD	A,E		; Адрес берется из DE
 	NOP
 	NOP
 	OUT	(99H),A
 	LD	A,D
-	OR	C
+	OR	C		; регулирование чтение/запись
 	NOP
 	NOP
 	OUT	(99H),A
 	RET
+
 ;
 PSGSWAP:
 	LD	HL,PSGSAV
@@ -369,10 +391,27 @@ LOOP:
 	INC	C
 	INC	C
 	LD	A,1
-	OUT	(C),A		
+	OUT	(C),A
+
+	CALL	@COPY
+
+	POP	AF
+	LD	(-1),A
+	POP	AF
+	OUT	(0A8h),A
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	RET
+
+@COPY:
+	LD	A,4
+	LD	(BANKA),A
 L01:
 	LD	HL,0
-	LD	BC,128
+	LD	BC,512
 L02:
 	PUSH	BC
 	PUSH	HL
@@ -386,15 +425,10 @@ L02:
 	OR	C
 	JR	NZ,L02
 
-	POP	AF
-	LD	(-1),A
-	POP	AF
-	OUT	(0A8h),A
-	POP	HL
-	POP	DE
-	POP	BC
-	POP	AF
-
+	LD	A,(BANKA)	; Обмен происходит
+	DEC	A		; для банок #3-#0
+	LD	(BANKA),A
+	JR	NZ,L01
 	RET
 
 COPY:
@@ -404,28 +438,13 @@ COPY:
 	LD	HL,BUF+L_BUF
 	LD	BC,98H+256*L_BUF
 	INIR
-	LD	BC,140H
+	LD	BC,440H
 	CALL	ADDR
 	LD	HL,BUF+L_BUF
 	LD	BC,98H+256*L_BUF
 	OTIR
 	RET
 
-SET0:	
-	OUT	(99H),A
-	LD	A,8EH
-	NOP
-	NOP
-	OUT	(99H),A
-	XOR	A
-	NOP
-	NOP
-	OUT	(99H),A
-	LD	A,E
-	NOP
-	NOP
-	OUT	(99H),A
-	RET
 ;
 PSGSAV:
 	DS	14,0

@@ -56,8 +56,8 @@ On a real Yamaha AX350II, 5.0 worked only partly: Logo did not work, and the DOS
 was damaged after a swap. 5.1 worked better, but Logo's font was damaged after using BASIC
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
-after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, so far tested in
-openMSX only.
+after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
+light is right on the real machine now.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.

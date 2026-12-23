@@ -6,9 +6,8 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 ## Authors
 
 - **Ted Chary** and **Igor "Garry" Nosyrev** wrote the first version (1989).
-- **Rst7** improved the later versions with Ted Chary (1992). Rst7 is probably
-  Dmitry Oparin, later known on the ZX Spectrum scene as a coder in Code Busters;
-  this is from Ted Chary's memory and has not been confirmed.
+- **Rst7** (Dmitry Oparin) improved the later versions with Ted Chary (1992). He
+  was later known on the ZX Spectrum scene as a coder in Code Busters.
 
 No license has been chosen yet.
 

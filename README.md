@@ -124,6 +124,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.3 and V 0.5, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`

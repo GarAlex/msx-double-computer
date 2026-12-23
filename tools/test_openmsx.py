@@ -56,7 +56,7 @@ RDS=bytes.fromhex('C547DBA8F5E6FCD3A878CD0C0047F1D3A878C1C9')
 BDO=bytearray.fromhex('1A13FE24C84FDBA8F5E6FCD3A879D5FBCDA200D1F1D3A81800');jr(BDO,len(BDO)-1,0)
 STEPS=[ # wait, action
  (12,'install'),(14,'scr start'),(0,'say A=1'),(2,'key 0x02'),(7,'scr swap1'),
- (0,'say {5 A=22:SOUND 0,77}'),(3,'say {10 SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 GOTO 20}'),(3,'say RUN'),(5,'vdp two'),(0,'key 0x02'),
+ (0,'say {5 A=22:SOUND 0,77}'),(3,'say {10 SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 GOTO 20}'),(3,'say RUN'),(5,'vdp two'),(0,'key 0x02'),(4,'vdp busy'),(0,'key 0x02'),
  (7,'scr back1'),(0,'vdp one'),(0,'say {?"<";A;">"}'),(3,'scr one'),(0,'key 0x02'),(7,'vdp two2'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr two'),
  (0,'key 0x02'),(7,'say A=7'),(2,'key 0x01'),(7,'say A=8'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr copied'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr kept'),
  (0,'key 0x20'),(2,'say A=9'),(46,'say A=10'),(2,'key 0x20'),(1,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr auto'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
@@ -113,7 +113,7 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.2' if v else 'version5.0'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.3' if v else 'version5.1'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
@@ -164,6 +164,7 @@ def run(it):
     want(ver in sq('start'),'start message');want(ver in sq('swap1') and 'A=1' not in s.get('swap1',''),'computer 2 starts')
     for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('auto','9'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
     a,b,c=(regs.get(k,['']*6) for k in('two','one','two2'))
+    want(regs.get('busy',[''])[0]=='6','a busy program is not swapped by the first press')
     want(a[0]=='6','screen 5 on computer 2');want(b[0]!='6','text screen on computer 1');want(c[:4]==a[:4],'screen 5, sound and picture restored: %s %s'%(a,c));want(b[1]!=a[1],'separate sound')
     return name,bad
 if __name__=='__main__':
@@ -171,7 +172,7 @@ if __name__=='__main__':
     all_=dict(CASES)
     have={hashlib.sha1(open(os.path.join(roms,x),'rb').read()).hexdigest() for x in os.listdir(roms)};plus=set(MSX2P)<=have
     all_.update(VCASES)
-    if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
+    if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'SCREEN modes on MSX2+':('3-2','3-1',128,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
     if os.environ.get('DOSDIR'):
         all_.update(DOS);all_.update(VDOS)
         if plus:all_.update({'DCV MSX2+ MSX-DOS session, 3-0 like a Sanyo PHC-70FD':('3-0','3-1',64,'3-2','session',MSX2P)})

@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.0 (branch `modern_rebuild`)
+## Version 5.1
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -16,8 +16,24 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
 - swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
+- a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
+
+### When a swap happens
+
+The video chip has a write address that a program cannot read back, so a swap in the
+middle of drawing used to send the rest of the picture to the wrong place. Since 5.1
+and V 0.3:
+
+- while a program waits for a key in the BIOS (MSX-DOS, BASIC), a swap is immediate
+- while a program is busy, the request is remembered and done at its next key wait
+- pressing the same keys a second time swaps at once. Programs that only poll the
+  keyboard, such as Logo and most games, need this. If the program is drawing at that
+  moment, the picture can still be damaged.
+
+The palette is not saved. Both programs use two small system areas (FB03h, RS-232, and
+FFD9h) and refuse to start if a cartridge already uses them.
 
 Not included yet: saving and loading a computer to a file (3.1 and 4.2).
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
@@ -27,8 +43,8 @@ MSX-DOS 1, with RAM in slots 3-1, 3-2, 3-3 and 2 (not expanded), and from BASIC 
 RAM in 3-0 and 1-2 as well. Not yet tested with a Yamaha BIOS.
 
 On a real Sanyo PHC-70FD (64 KB of RAM), 5.0 starts and correctly refuses to install.
-Swapping with 5.0 has not been tested on a real machine yet; Double Computer V has, see
-below.
+On a real Yamaha AX350II, 5.0 worked only partly: Logo did not work, and the DOS screen
+was damaged after a swap. 5.1 has been tested in emulators only.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -39,7 +55,7 @@ Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
 its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 
-- Same keys as 5.0. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
+- Same keys as 5.1. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
   memory each), measured in openMSX.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
@@ -47,10 +63,11 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - BASIC's SCREEN statement refuses the modes that do not fit: 7 and up, or 5 and up with
   `V`. BASIC on MSX2+ does not check this itself. Machine-code programs that set the
   mode, and SET PAGE in SCREEN 5 and 6, are not checked.
-- 5.0 has no such guard: on MSX2+, SCREEN 7 or 8 there overwrites the other computer.
+- `DC` has the same guard since 5.1: 7 and up, or 5 and up with `V`.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: version 0.2 adds the SCREEN guard, tested in openMSX only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+Status: 0.2 added the SCREEN guard and 0.3 the waiting swap; both are tested in openMSX
+only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -100,6 +117,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.0 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.1 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
+- `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

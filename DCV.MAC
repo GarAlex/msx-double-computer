@@ -6,12 +6,24 @@
 ;	08000h-0FFFFh	screen of the other computer
 ;	10000h-1FFFFh	RAM of the other computer, all 64 KB
 ;
+; A swap loses the VRAM address the program was writing to, and the VDP cannot
+; tell it. So a swap or copy waits until the program waits for a key in CHGET.
+; Pressing the same keys again does it at once.
+
 ; No memory mapper is needed. Programs that use more than 32 KB of VRAM
 ; destroy the other computer. BASIC on MSX2+ does not check the VRAM size, so
 ; the SCREEN statement is guarded here. Made from version 5.0, see DC.MAC.
 
 KEY_HOOK	EQU	0FDCCh	;H.KEYC
 INT_HOOK	EQU	0FD9Ah	;H.KEYI
+CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
+PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
+GETPNT		EQU	0F3FAh	;keyboard buffer: next character
+DEST2		EQU	0FB03h	;RS-232 work area; FB20h up belongs to the disk
+L_DEST2		EQU	29
+DEST3		EQU	0FFD9h	;unused, before RG8SAV
+L_DEST3		EQU	14
+WAIT		EQU	3	;interrupts CHGET must have waited
 SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
 GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
 FCERR		EQU	475Ah	;BASIC: Illegal function call
@@ -63,6 +75,22 @@ NEW:
 
 	CALL	OPTIONS
 
+	XOR	A		;are the two small areas free?
+	LD	HL,DEST2
+	LD	B,L_DEST2
+FREE2:
+	OR	(HL)
+	INC	HL
+	DJNZ	FREE2
+	LD	HL,DEST3
+	LD	B,L_DEST3
+FREE3:
+	OR	(HL)
+	INC	HL
+	DJNZ	FREE3
+	LD	DE,E_RS
+	JP	NZ,FAIL
+
 ; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
 ; they must all be in that slot.
 	DI
@@ -97,6 +125,14 @@ MAPPER:
 	LD	DE,PROGRAM
 	LD	BC,LEN
 	LDIR
+	LD	HL,S2
+	LD	DE,DEST2
+	LD	BC,LEN2
+	LDIR
+	LD	HL,S3
+	LD	DE,DEST3
+	LD	BC,LEN3
+	LDIR
 	LD	A,(V_PRIM)
 	LD	(P_PRIM),A
 	LD	A,(V_SEC)
@@ -104,7 +140,7 @@ MAPPER:
 	LD	A,(V_BANK)
 	OR	A
 	JR	NZ,BIG
-	LD	A,40h		;V: 16 KB, SCREEN 0-4
+	LD	A,3Fh		;V: 16 KB, SCREEN 0-4
 	LD	(P_SIZE),A
 	LD	A,5
 	LD	(P_MODE),A
@@ -126,13 +162,14 @@ EXPANDED:
 	LD	DE,OLDINT
 	LD	BC,5
 	LDIR
-	LD	HL,SCR_HOOK
-	LD	DE,OLDSCR
+	LD	HL,CHG_HOOK
+	LD	DE,OLDCHG
 	LD	BC,5
 	LDIR
 	LD	A,0C3h
 	LD	(KEY_HOOK),A
 	LD	(SCR_HOOK),A
+	LD	(CHG_HOOK),A
 	LD	(INT_HOOK),A
 	LD	HL,PROGRAM
 	LD	(KEY_HOOK+1),HL
@@ -140,6 +177,8 @@ EXPANDED:
 	LD	(INT_HOOK+1),HL
 	LD	HL,GUARD
 	LD	(SCR_HOOK+1),HL
+	LD	HL,CHGE
+	LD	(CHG_HOOK+1),HL
 	LD	A,(V_BANK)	;tell programs how much VRAM they have
 	OR	A
 	JR	Z,SETM
@@ -151,7 +190,8 @@ SETM:
 	OR	B
 	LD	(MODE),A
 
-	CALL	COPY		;computer 2 starts from here too
+	LD	A,48
+	CALL	DOIT		;computer 2 starts from here too
 	EI
 	LD	DE,MESS
 	JR	PRINT
@@ -206,12 +246,14 @@ E_DOS2:
 	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
 E_MSX2:
 	DB	'For MSX-2 only',0Dh,0Ah,'$'
+E_RS:
+	DB	'A cartridge uses the memory this needs',0Dh,0Ah,'$'
 E_VRAM:
 	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
 E_RAM:
 	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.2',0Dh,0Ah
+	DB	' Double computer V   version 0.3',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -232,10 +274,10 @@ PROGRAM:
 	XOR	A
 	LD	(GRAPH),A
 	LD	A,B
-	CP	49		;CTRL, carry is clear
-	JR	Z,ENTRY
-	CP	48		;SHIFT
-	JR	Z,COPY
+	AND	0FEh
+	CP	48		;48: SHIFT, 49: CTRL
+	LD	A,B
+	JR	Z,ASK
 	CP	53		;F1
 	JR	NZ,OLDKEY
 	LD	A,(AUTO)
@@ -250,12 +292,19 @@ PASS:
 OLDKEY:
 	DS	5,0C9h
 
-COPY:
-	SCF
-; Carry: 0 = swap, 1 = copy this computer to the other one.
+; Remember the request. The same keys again: do not wait.
+ASK:
+	PUSH	HL
+	LD	HL,WHAT
+	CP	(HL)
+	LD	(HL),A
+	POP	HL
+	JR	NZ,PASS
+; A = 49: swap, 48: copy this computer to the other one.
+DOIT:
+	CP	49		;carry = copy
 ; Both computers stop and go on with the same stack frame. The BIOS calls
 ; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
-ENTRY:
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
@@ -264,9 +313,13 @@ ENTRY:
 	DI
 	PUSH	AF
 	SBC	A,A
+	INC	A
+	ADD	A,A
 	EXX
-	LD	D,A		;D' = mode, the BIOS has saved this register
+	LD	D,A		;D' = 2: swap, 0: copy. The BIOS has saved D'
 	EXX
+	XOR	A
+	LD	(WHAT),A
 
 	LD	HL,PSGSAV
 	LD	BC,0EA2h
@@ -301,17 +354,15 @@ P_PRIM	EQU	$-1
 ; in both computers, and BUF and STACK hold nothing when they are overwritten.
 	LD	DE,0
 RLOOP:
-	CALL	MODEQ
-	JR	NZ,RSAVE
 	LD	BC,400h
 	LD	HL,BUF
 	CALL	VREAD
-RSAVE:
 	LD	H,D
 	LD	L,E
-	CALL	RWRITE
+	LD	BC,440h
+	CALL	VWRITE
 	CALL	MODEQ
-	JR	NZ,RCOPY
+	JR	Z,RCOPY
 	LD	HL,BUF
 	LD	BC,L_BUF-1
 	LDIR
@@ -338,29 +389,25 @@ P_SW2:
 	LD	(SSLOT),A
 	POP	AF
 	OUT	(0A8h),A
-	LD	DE,0
+	LD	DE,8000h-L_BUF	;32 KB, from the end down
+P_SIZE	EQU	$-1
 VLOOP:
-	LD	BC,0
 	LD	HL,BUF
-	CALL	VREAD
 	CALL	MODEQ
-	JR	NZ,VCOPY
-	LD	BC,200h
-	CALL	VREAD		;HL = BUF+L_BUF
-	LD	BC,40h
-	LD	HL,BUF+L_BUF
-	CALL	VWRITE
-VCOPY:
-	LD	BC,240h
+	LD	B,A		;for this computer: from the other one, or
+	LD	C,0		; from itself if copying
+	CALL	VREAD
+	LD	BC,0
+	CALL	VREAD
 	LD	HL,BUF
+	LD	BC,40h
 	CALL	VWRITE
-	LD	HL,L_BUF
+	LD	BC,240h
+	CALL	VWRITE
+	LD	HL,-L_BUF
 	ADD	HL,DE
 	EX	DE,HL
-	LD	A,D
-	CP	80h		;32 KB
-P_SIZE	EQU	$-1
-	JR	NZ,VLOOP
+	JR	C,VLOOP
 
 	LD	HL,RG0SAV
 	LD	BC,24*256
@@ -395,12 +442,6 @@ NOINT:
 	POP	AF
 	RET
 
-VREAD:
-	CALL	ADDR
-	INIR
-	RET
-RWRITE:
-	LD	BC,440h
 VWRITE:
 	CALL	ADDR
 	OTIR
@@ -426,19 +467,62 @@ ADDR:
 	LD	BC,98h+256*L_BUF
 	RET
 
-MODEQ:
-	EXX
-	LD	A,D
-	EXX
-	OR	A
-	RET
-
 VDP:
 	OUT	(99h),A
 	LD	A,C
 	OR	80h
 	OUT	(99h),A
 	RET
+
+TICK:
+	LD	A,(AUTO)
+	OR	A
+	JR	Z,TICK2
+	LD	HL,(COUNT)
+	DEC	HL
+	LD	A,H
+	OR	L
+	JR	NZ,TICK1
+	LD	A,48
+	LD	(WHAT),A
+	LD	HL,MAXC
+TICK1:
+	LD	(COUNT),HL
+; The program waits in CHGET if nothing came since CHGET began
+TICK2:
+	LD	HL,(PUTPNT)
+	LD	DE,(WAITP)
+	OR	A
+	SBC	HL,DE
+	LD	HL,WHAT
+	LD	A,(HL)
+	INC	HL		;DELAY
+	JR	NZ,BUSY
+	OR	A
+	JR	Z,BUSY
+	DEC	(HL)
+	JR	NZ,OLDINT
+	CALL	DOIT
+BUSY:
+	LD	(HL),WAIT
+OLDINT:
+	DS	5,0C9h
+
+VARS:
+GRAPH:	DB	0
+AUTO:	DB	0
+COUNT:	DW	MAXC
+WHAT:	DB	0
+DELAY:	DB	WAIT
+WAITP:	DW	0
+TOP	EQU	$
+
+	.dephase
+
+LEN	EQU	$-S
+S2	EQU	$
+
+	.phase	DEST2
 
 ; SCREEN statement: refuse modes that need more VRAM than one computer has
 GUARD:
@@ -453,38 +537,52 @@ P_MODE	EQU	$-1
 GOOD:
 	POP	AF
 	POP	HL
-OLDSCR:
-	DS	5,0C9h
+	RET
 
-TICK:
-	LD	A,(AUTO)
+VREAD:
+	CALL	ADDR
+	INIR
+	RET
+
+MODEQ:
+	EXX
+	LD	A,D
+	EXX
 	OR	A
-	JR	Z,OLDINT
-	LD	HL,(COUNT)
-	DEC	HL
-	LD	A,H
-	OR	L
-	JR	NZ,TICK1
-	CALL	COPY
-	LD	HL,MAXC
-TICK1:
-	LD	(COUNT),HL
-OLDINT:
-	DS	5,0C9h
+	RET
 
-VARS:
-GRAPH:	DB	0
-AUTO:	DB	0
-COUNT:	DW	MAXC
-PEND	EQU	$
-TOP	EQU	$
+TOP2	EQU	$
 
 	.dephase
 
-LEN	EQU	PEND-DEST
+LEN2	EQU	$-S2
+S3	EQU	$
+
+	.phase	DEST3
+
+; Start of CHGET
+CHGE:
+	PUSH	HL
+	LD	HL,(GETPNT)
+	LD	(WAITP),HL
+	POP	HL
+OLDCHG:
+	DS	5,0C9h
+
+TOP3	EQU	$
+
+	.dephase
+
+LEN3	EQU	$-S3
 
 	IF	TOP GT LIMIT
 	.ERROR TOO LONG
+	ENDIF
+	IF	TOP2 GT DEST2+L_DEST2
+	.ERROR TOO LONG 2
+	ENDIF
+	IF	TOP3 GT DEST3+L_DEST3
+	.ERROR TOO LONG 3
 	ENDIF
 
 	END

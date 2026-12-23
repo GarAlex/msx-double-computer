@@ -65,7 +65,7 @@ def run(a):
     def poke(a,*b):
         for i,v in enumerate(b):m[a+i]=v
     for i in range(4):poke(0xFCC1+i,128 if i in exp else 0)
-    poke(0xF313,o.get('dos',0));poke(0xFAFC,o.get('mode',4)|0x89);poke(0xFDCC,*[0xC9]*5);poke(0xFD9A,*[0xC9]*5)
+    poke(0xF313,o.get('dos',0));poke(0xFAFC,o.get('mode',4)|0x89);poke(0xFDCC,*[0xC9]*5);poke(0xFD9A,*[0xC9]*5);poke(0xFDC2,*[0xC9]*5);poke(0xFFC0,*[0xC9]*5);poke(0xFB03,*[0]*29);poke(0xFFD9,*[0]*14);poke(0xF3F8,0xF0,0xFB,0xF0,0xFB)
     for i in range(8):poke(0xF3DF+i,0x60+i)
     for i in range(16):poke(0xFFE7+i,0x80+i if i!=6 else 5)
     poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);t=o.get('tail','').encode();poke(0x80,len(t),*t,13);poke(0x100,*com)
@@ -97,7 +97,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.0' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 5.1' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -105,12 +105,12 @@ def run(a):
         rom=next(p for p in range(4) if p!=m.p);m.a8=m.p*0x50|rom*5
         if m.p in exp:m.sub[m.p]=(m.s*0x50)|(m.s+1&3)*5
     regs=lambda:(bytes(z80.r[:6]),z80.r[7],z80.SP,m.a8,list(m.sub))
-    def hook(addr,key,stop=0xEEEE,ei=1): # the BIOS calls H.KEYC with interrupts on, H.KEYI with them off
+    def hook(addr,key,stop=0xEEEE,ei=1,other=None): # the BIOS calls H.KEYC with interrupts on, H.KEYI with them off
         z80.push(stop);z80.r[7]=key;z80.PC=addr;z80.IFF=ei;m.hook=1
         e=go({stop,0});m.hook=0
-        want(z80.IFF==ei or e!=stop,'interrupt state after hook');return e
+        want(z80.IFF==(ei if other is None else other) or e!=stop,'interrupt state after hook');return e
     def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg[:14])
-    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B81))|set(range(0x2F00,0x3000)) # program, buffer, test stack
+    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B93))|{0x33F8,0x33F9,0x33FA,0x33FB}|set(range(0x3B03,0x3B20))|set(range(0x2F00,0x3000)) # program, buffer, test stack
     def same(a,b,t):
         for i in range(4):
             d=[j for j in range(16384) if a[0][i][j]!=b[0][i][j] and not(i==0 and j in skip)]
@@ -122,20 +122,28 @@ def run(a):
                 m.seg[i][j+0x100]=(j*k+i)&255
         m.vram[:vsz]=random.Random(k).randbytes(vsz);m.psg[:14]=random.Random(k+9).randbytes(14)
     K=0xFDCC
+    def req(key): # ask, then let CHGET wait for three interrupts
+        hook(K,50);hook(K,key);return ready()
+    def ready():
+        hook(0xFDC2,0)
+        for i in range(3):e=hook(0xFD9A,0,ei=0,other=m.sus if i==2 else None) # each computer gets its own state back
+        m.sus=0;return e
+    def now(key):hook(K,50);hook(K,key);hook(K,50);e=hook(K,key,other=m.sus if key==49 else None);m.sus=1;return e # the second press does not wait
     # copy, change this computer, swap, change that one, swap back
     irq();z80.SP=0xEFE0;z80.r[:6]=[1,2,3,4,5,6]
-    s0=state();g0=regs();hook(K,50);want(hook(K,48)==0xEEEE,'copy return')
+    s0=state();g0=regs();want(now(48)==0xEEEE,'copy return')
     want(regs()==(g0[0][:0]+bytes([48])+g0[0][1:],48,*g0[2:]),'registers after copy');same(s0,state(),'copy keeps this computer')
-    dirty(3);s1=state();g1=regs();hook(K,50);go1=hook(K,49);want(go1==0xEEEE,'swap 1');want(regs()[2:]==g1[2:],'slots after swap')
+    dirty(3);s1=state();g1=regs();go1=now(49);want(go1==0xEEEE,'swap 1');want(regs()[2:]==g1[2:],'slots after swap')
     same(s0,state(),'swap shows the copy');want([m.vr[i] for i in range(8)]==[0x60+i for i in range(8)] and m.vr[23]==0x8F,'VDP registers')
-    dirty(5);s2=state();hook(K,50);hook(K,49);same(s1,state(),'swap back')
-    hook(K,50);hook(K,49);same(s2,state(),'swap again');hook(K,50);hook(K,49)
+    dirty(5);s2=state();req(49);same(s1,state(),'swap back')
+    req(49);same(s2,state(),'swap again');now(49)
+    x=state();hook(K,50);hook(K,49);poke(0xF3F8,0xF1);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,state(),'busy program is left alone');poke(0xF3F8,0xF0);ready();req(49);same(x,state(),'waiting request is done later')
     # other keys do nothing
     x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
     # auto copy: on, wait for the period to end, other computer must have it off
     hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
-    hook(0xFD9A,0,ei=0);hook(0xFD9A,0,ei=0);same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
-    want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(m[sy['COUNT']]|m[sy['COUNT']+1]<<8==1800,'auto period')
+    hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
+    want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(1790<m[sy['COUNT']]|m[sy['COUNT']+1]<<8<=1800,'auto period')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')

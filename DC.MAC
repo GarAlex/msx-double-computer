@@ -1,5 +1,5 @@
 
-; Double Computer 5.5 - portable version.
+; Double Computer 5.6 - portable version.
 ;
 ; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
 ; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
@@ -15,7 +15,7 @@
 ; DEST-4000h. Part 2 does the exchange itself through pages 0 and 1.
 ;
 ;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
-;	FAEAh	VARS		each computer has its own, exchanged
+;	FAEDh	VARS		each computer has its own, exchanged
 ;
 ; Save and load work on the sleeping computer and write sectors directly, like 4.2,
 ; so DOS may be busy or gone. The file is prepared before (DC NAME.EXT): 128 KB in one
@@ -43,7 +43,7 @@ RG8SAV		EQU	0FFE7h
 SSLOT		EQU	0FFFFh
 DEST		EQU	0F975h
 LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
-L_VARS		EQU	11
+L_VARS		EQU	8
 VARS		EQU	LIMIT-L_VARS
 SLEEP		EQU	4	;mapper page 3 of the sleeping computer
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
@@ -51,6 +51,8 @@ L_BUF		EQU	32
 PSGSAV		EQU	BUF+2*L_BUF
 SP_POINT	EQU	PSGSAV+16
 PPISAV		EQU	SP_POINT+2
+SLTSAV		EQU	PPISAV+1	;slot 0 register
+SOURCE		EQU	SLTSAV+1
 MAXC		EQU	1800	;auto copy period in interrupts
 COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
 SWAP		EQU	49
@@ -62,7 +64,7 @@ BREAKX		EQU	00B7h	;carry: CTRL+STOP is pressed
 DSKIO		EQU	4010h
 SECBUF		EQU	0F34Dh	;pointer to a sector buffer of the disk ROM
 DRVTBL		EQU	0FB21h	;disk ROMs: number of drives, slot
-IDWORD		EQU	4455h	;'D', 55h: version of the file; 0D5h with V
+IDWORD		EQU	4456h	;'D', 56h: version of the file; 0D6h with V
 SIGPOS		EQU	3975h	;in the page 3 block, DEST AND 3FFFh
 SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file
 
@@ -220,10 +222,24 @@ MT4:
 	LD	DE,VARS
 	LD	BC,L_VARS
 	LDIR
-	LD	A,(V_PRIM)
-	LD	(P_PRIM),A
 	LD	A,(V_SEC)
 	LD	(P_SEC),A
+	LD	A,(V_PRIM)
+	LD	(P_PRIM),A
+	LD	E,A		;page 3 to slot 0 and back, see SLOT0
+	AND	3Fh
+	LD	D,A
+	LD	(I_S0),DE
+	LD	A,E
+	AND	0FCh
+	LD	(P_DA8),A
+	LD	A,(EXPTBL)
+	OR	A
+	JP	M,SLOT0X
+	LD	HL,0		;slot 0 not expanded: remove the write
+	LD	(I_SW0),HL
+	LD	(I_SW0+1),HL
+SLOT0X:
 	LD	A,(V_BANK)
 	OR	A
 	JR	NZ,BIG
@@ -738,7 +754,7 @@ M_FILE:
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer     version 5.5',0Dh,0Ah
+	DB	' Double computer     version 5.6',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -753,14 +769,14 @@ S	EQU	$
 	.phase	DEST
 
 PROGRAM:
+	PUSH	HL
+	LD	HL,LAST
 	LD	B,A
+	LD	A,(HL)		;the key before this one
+	LD	(HL),B
+	POP	HL
 	CP	50		;GRAPH
-	JR	Z,SETG
-	LD	A,(GRAPH)
-	OR	A
-	JR	Z,PASS
-	XOR	A
-	LD	(GRAPH),A
+	JR	NZ,PASS
 	LD	A,B
 	CP	COPY
 	JR	Z,ASK
@@ -776,9 +792,6 @@ PROGRAM:
 	LD	A,(AUTO)
 	CPL
 	LD	(AUTO),A
-	JR	PASS
-SETG:
-	LD	(GRAPH),A
 PASS:
 	LD	A,B
 OLDKEY:
@@ -882,8 +895,8 @@ DISKON:
 	XOR	A
 	LD	C,1
 	CALL	VDP
-	IN	A,(0A8h)
-	AND	0FCh
+	LD	A,0
+P_DA8	EQU	$-1
 	OUT	(0A8h),A
 	LD	A,0
 P_DSLOT	EQU	$-1
@@ -903,24 +916,29 @@ P_SIGA	EQU	$-2
 P_ID	EQU	$-2
 	SBC	HL,DE
 	JP	NZ,DISKE
+	LD	A,(REQ)
+	LD	B,A
+	LD	C,0
 	JP	DISK
 
 ; Block A of the file from memory (carry) or to memory. An error is tried again until it works
-; or CTRL+STOP is pressed: carry
+; or CTRL+STOP is pressed: carry. BC is kept, here and in VMEM.
 XFER:
+	PUSH	BC
+XF0:
 	PUSH	AF
 	LD	L,A
-	LD	H,0
 	CP	4
 	JR	NC,XF1
 	LD	A,7		;VRAM goes through page 7
 XF1:
 	OUT	(0FEh),A
-	ADD	HL,HL
-	ADD	HL,HL
-	ADD	HL,HL
-	ADD	HL,HL
-	ADD	HL,HL
+	LD	A,L		;HL = 32 * block
+	RRCA
+	RRCA
+	RRCA
+	LD	L,A
+	LD	H,0
 	LD	DE,0
 P_START	EQU	$-2
 	ADD	HL,DE
@@ -934,10 +952,11 @@ P_START	EQU	$-2
 	CALL	BREAKX
 	JR	C,XF2
 	POP	AF
-	JR	XFER
+	JR	XF0
 XF2:
 	POP	BC
 BACK:
+	POP	BC
 	LD	A,SLEEP
 	OUT	(0FEh),A
 	RET
@@ -953,6 +972,7 @@ P_DRV	EQU	$-1
 VMEM:
 	BIT	2,C
 	RET	NZ
+	PUSH	BC
 	LD	A,C
 	SET	2,A
 	OUT	(99h),A
@@ -1013,13 +1033,12 @@ SV	EQU	$
 
 	.phase	VARS
 
-GRAPH:	DB	0
+LAST:	DB	0
 AUTO:	DB	0
 COUNT:	DW	MAXC
 WHAT:	DB	0
 DELAY:	DB	WAIT
 WAITP:	DW	0
-	DS	LIMIT-$
 
 	.dephase
 
@@ -1035,6 +1054,11 @@ PART2E:
 	LD	SP,STACK2
 	LD	A,C
 	LD	(REQ),A
+	CALL	SLOT0
+	LD	A,(SSLOT)
+	OUT	(C),E
+	CPL
+	LD	(SLTSAV),A
 	IN	A,(0AAh)	;CAPS light
 	LD	(PPISAV),A
 	LD	HL,PSGSAV
@@ -1071,8 +1095,7 @@ RLAST:
 	DEC	E
 	JP	P,RLOOP
 
-	LD	A,(REQ)
-	CP	SWAP
+	CALL	ISSWAP
 	JR	Z,RPAGES
 	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
 	LD	(AUTO),A
@@ -1084,14 +1107,19 @@ RPAGES:
 	OUT	(0FCh),A
 	DEC	A
 	OUT	(0FDh),A
+	LD	A,(SLTSAV)	;of the computer that goes on
+	CALL	SLOT0
+P_SW0:
+	LD	(SSLOT),A
+	OUT	(C),E
 
 	XOR	A		;screen off
 	LD	C,1
 	CALL	VDP
-	LD	A,(REQ)
-	SUB	COPY
-	JR	Z,FROM
+	CALL	ISSWAP
 	LD	A,4
+	JR	NC,FROM
+	XOR	A
 FROM:
 	LD	(SOURCE),A	;0: this screen, 4: the other one
 	LD	DE,10000h-L_BUF	;64 KB, from the end down
@@ -1146,26 +1174,18 @@ PSG2:
 	OUT	(0AAh),A
 	JP	RDONE
 
-; Save or load. Block 4 is part 2 itself with its variables, so everything is on the
-; stack: B = request, bit 0: save. When saving, page 7 is written first, because the
+; Save or load. Block 4 is part 2 itself with its variables, so the request
+; is in B, bit 0: save. When saving, page 7 is written first, because the
 ; screen goes through it; at the end it is always read back.
 DISK:
-	LD	A,(REQ)
-	LD	B,A
-	LD	C,0
-	PUSH	BC
-	RRCA
+	RRCA			;A = B, C = 0
 	LD	A,7
 	CALL	C,XFER
-	POP	BC
 	JR	C,DISKE
 DLOOP:
-	PUSH	BC
 	LD	A,B
 	RRCA
 	CALL	C,VMEM
-	POP	BC
-	PUSH	BC
 	LD	A,C
 	CP	7
 	JR	Z,DREAD		;no carry
@@ -1174,13 +1194,10 @@ DLOOP:
 	LD	A,C
 DREAD:
 	CALL	XFER
-	POP	BC
 	JR	C,DISKE
-	PUSH	BC
 	LD	A,B
 	RRCA
 	CALL	NC,VMEM
-	POP	BC
 	INC	C
 	BIT	3,C
 	JR	Z,DLOOP
@@ -1191,6 +1208,16 @@ DISKE:
 ISSWAP:
 	LD	A,(REQ)
 	CP	SWAP
+	RET
+
+; Page 3 to slot 0, to reach its secondary slot register. The Yamaha AX350II has a part
+; of its BASIC in slot 0-1, so each computer needs its own setting. This works only from
+; page 2, with the stack there. OUT (C),E ends it.
+SLOT0:
+	LD	DE,0
+P_S0	EQU	$-2
+	LD	C,0A8h
+	OUT	(C),D
 	RET
 
 ; Exchange or copy BC bytes at HL, a window in page 0 on this computer, with the
@@ -1258,21 +1285,22 @@ TOP2	EQU	$
 
 ; Used only while part 2 runs
 REQ	EQU	TOP2
-SOURCE	EQU	TOP2+1
-AUTO2	EQU	TOP2+2
+AUTO2	EQU	TOP2+1
 STACK2	EQU	VARS-4000h	;down from here
-L_STACK	EQU	8
+L_STACK	EQU	6
 
 	.dephase
 
 LEN2	EQU	$-S2
 I_SIZE	EQU	P_SIZE-PART2+S2
 I_ID	EQU	S2
+I_S0	EQU	P_S0-PART2+S2
+I_SW0	EQU	P_SW0-PART2+S2
 
 	IF	TOP GT VARS
 	.ERROR TOO LONG
 	ENDIF
-	IF	TOP2+3 GT STACK2-L_STACK
+	IF	TOP2+2 GT STACK2-L_STACK
 	.ERROR TOO LONG 2
 	ENDIF
 

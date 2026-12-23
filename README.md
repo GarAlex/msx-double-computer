@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.5
+## Version 5.6
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -34,7 +34,7 @@ the other one.
 
 ### Save and load on disk
 
-Version 5.5, `DC` only. Give a file name at the start, or later to change it:
+Since version 5.5, `DC` only. Give a file name at the start, or later to change it:
 
     DC GAME.DC
     DC R GAME.DC
@@ -64,18 +64,25 @@ never waits for a key, press each pair twice.
 - A file works only with the version that made it, with the same `V` setting, and on the
   same kind of machine.
 
-Known problem, also in older versions with `R`: on a Yamaha AX350II a computer that was in
-BASIC reports "Illegal function call" once, at its first command after the machine was
-restarted. The program and its variables are intact. The machine has two ROMs in slot 0, and
-which one is active is not saved.
+### Slot 0
+
+The Yamaha AX350II has two ROMs in slot 0, and its BASIC uses a part of the second one. Which
+one is active is set in the secondary slot register of slot 0. Up to 5.5 this register was
+not switched with the computers. With BASIC on both, CALL SYSTEM on one made the other
+report "Illegal function call" at its next command; so did a computer brought back after a
+restart. The program and its variables were intact. Since 5.6 each computer has its own
+setting. `DC` reads the register itself.
+
+Only slot 0 is handled. Other expanded slots that do not hold the RAM keep one common
+setting for both computers.
 
 ### Two parts
 
 The program used to sit twice in memory, once in each computer, and the copy in the
 sleeping one did nothing. Idea by Ted Chary: use it. Since 5.4 that place is not exchanged
 and holds a second part with different code, which runs there in page 2 while it does the
-swap. In 5.4 part 1 had 159 free bytes and part 2 had 64; 5.3 had 4 in all. The disk keys of
-5.5 use nearly all of that: 2 and 9 bytes are left. The two small
+swap. In 5.4 part 1 had 159 free bytes and part 2 had 64; 5.3 had 4 in all. The disk keys
+and the slot 0 setting use nearly all of that: in 5.6, 6 bytes and 1 byte are left. The two small
 system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX a swap
 takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
@@ -119,7 +126,7 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4, 5.5 and V 0.6 are tested
+light is right on the real machine now. 5.4 to 5.6 and V 0.6 are tested
 only in openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
@@ -183,8 +190,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 5.4, 5.5 and V 0.6 on a real machine
-- Remember which ROM is active in slot 0, see the known problem above
+- Test 5.6 and V 0.6 on a real machine
 - One program for both: it checks the machine and installs the method that fits
 - Auto copy waits until the program waits for a key, so in most games it never happens
 - Save and load in `DCV` too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
@@ -196,14 +202,14 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.5 and V 0.6, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.6 and V 0.6, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.5 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.6 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/test_disk.py`: tests save and load in openMSX with real disk images: restart, wrong

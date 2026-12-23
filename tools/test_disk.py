@@ -62,7 +62,7 @@ def run(name,machine,disk,steps,opt=''):
         return err,log,out,scr
     finally:shutil.rmtree(d)
 def same(a,b): # page 4 holds part 2, its variables and stack change while it runs
-    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x161<=i<0x13AEA]
+    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x16F<=i<0x13AED]
 sq=lambda s:re.sub(r'\s+','',s or '')
 val=lambda s:(re.findall(r'<\s*(-?\d+)\s*>',s or '') or [None])[-1]
 def files():return [(n,read(os.path.join(os.environ['DOSDIR'],n))) for n in('MSXDOS.SYS','COMMAND.COM')]+[('DC.COM',read(here+'/../build/DC.COM'))]
@@ -80,14 +80,14 @@ def full(a): # save, load, restart, load again
     want('=done' in log,'did not finish '+err[-300:])
     if bad:return name,bad
     X=lambda n:(find(o[n+'.dsk'],'GAME.DC') or (0,b''))[1]
-    want('version5.5' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
+    want('version5.6' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
     want(o['new.dsk'][14*512:14*512+len(files()[0][1])]==files()[0][1],'other files on the disk')
     want('=busy1 1' in log and '=busy2 0' in log,'screen off only while saving')
     want(same(X('saved'),o['saved.mem']) and not same(X('saved'),X('new')),'the file holds the other computer');want(X('other')==X('saved'),'nothing is written without a save')
     want(not same(o['other.mem'],o['saved.mem']),'test: the other computer was changed');want(same(o['loaded.mem'],X('saved')),'load');want(o['loaded.dsk']==o['saved.dsk'],'load does not write')
     want(val(s.get('kept'))=='33','load leaves this computer alone: %s'%val(s.get('kept')));want(val(s.get('retr'))=='31','retrieve after load: %s'%val(s.get('retr')))
     want(same(X('game'),o['game.mem']),'save from a program that does not wait for keys');want(o['dead.run'][:6144]!=o['game.run'][:6144] or o['dead.run'][8192:14336]!=o['game.run'][8192:14336],'test: the picture was changed')
-    want('version5.5' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
+    want('version5.6' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
     want(o['back.run'][:16384]==o['game.run'][:16384],'the picture after a restart');want('NEWDAY' in sq(s.get('dos')),'back in DOS');want('GAMEDC' in sq(s.get('dir')),'DIR afterwards')
     return name,bad
 def trouble(a): # disks that must not be touched
@@ -114,7 +114,7 @@ def refuse(a): # not enough space, or not in one piece
     if sq(text) not in sq(s.get('start')):bad.append('message')
     if find(o['end.dsk'],'GAME.DC'):bad.append('the file was left on the disk')
     if o['end.dsk'][512:7*512]!=disk[512:7*512]:bad.append('the FAT was changed')
-    if 'version5.5' in sq(s.get('start')):bad.append('installed anyway')
+    if 'version5.6' in sq(s.get('start')):bad.append('installed anyway')
     return name,bad
 def protect(a): # write-protected: waits, CTRL+STOP gives up, nothing is lost
     name,machine=a;bad=[]

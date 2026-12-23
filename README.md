@@ -120,6 +120,9 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
+- Retrieve, GRAPH then F2: copy the other computer back to this one and keep it. With copy
+  (GRAPH then SHIFT) the other computer works as a save slot, useful in difficult games.
+- Auto copy waits until the program waits for a key, so in most games it never happens
 - Save and load a computer with hotkeys, as in 4.2, so the other computer does not have to
   be in MSX-DOS. There is no room for this in the resident part yet.
 - Or a separate MSX-DOS program for the other, sleeping computer: `DCFILE /SAVE NAME.DC`

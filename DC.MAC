@@ -5,17 +5,57 @@ KEY_HOOK	EQU	0FDCCh
 SECOND		EQU	0FBEBh
 MODE		EQU	0FAFCh
 DEST		EQU	07800H
+S_DEST		EQU	03800h
 SP_POINT	EQU	0FFFDh
 MAXC		EQU	1800
+STACK		EQU	03FFEh
 
 	.z80
 
-	DI
-	LD	A,10101110B
+	LD	HL,SSS
+	LD	DE,4000h
+	LD	BC,LEN2
+	LDIR	
+	LD	HL,PRS
+	LD	DE,0F995h
+	LD	BC,SSS-PRS+1
+	LDIR
+	JP	4000h
+
+PRS	equ	$
+
+	.phase	0F995h
+
+	PUSH	AF
+	LD	A,0FCh
+	OUT	(0A8h),A
+	POP	AF
+	CALL	4010h
+	PUSH	AF
+	LD	A,0FFh
+	OUT	(0A8h),A
+	LD	A,0A7h
 	LD	(-1),A
-	LD	A,(4000H)
-	CP	'A'
-	JP	Z,?0
+	POP	AF
+	RET
+
+STK	equ	$+256
+
+	.dephase
+
+SSS	equ	$
+
+	.phase	4000h
+
+	DI
+	LD	A,0ABh
+	LD	(-1),A
+	LD	HL,3800h
+	LD	A,(HL)
+	INC	A
+	LD	(HL),A
+	CP	(HL)
+	JR	Z,?0
 	LD	DE,NERR
 PERR:
 	LD	A,0AAH
@@ -24,93 +64,29 @@ PERR:
 	CALL	5
 	RST	0
 
-PERR2:
-	LD	A,0C9h
-	LD	(038h),A
-	LD	HL,6Ch+12
-	LD	DE,6Ch+13
-	LD	BC,20h
-	LD	(HL),0
-	LDIR
-	LD	A,(5Dh)
-	CP	'R'
-	JR	NZ,ABCD
-	LD	A,(06Dh)
+SETQQ:
+	LD	A,170
+	LD	(-1),A
+	LD	A,(05Dh)
 	CP	' '
-	LD	DE,NAME
-	JP	Z,PERR
-	LD	DE,06Ch
-	LD	C,0Fh
-	CALL	5
-	LD	HL,0
-	LD	(06Ch+33),HL
-	LD	(06Ch+35),HL
-	INC	HL
-	LD	(06Ch+14),HL
-	LD	DE,4000h
-	LD	C,1Ah
-	CALL	5
-	LD	A,4
-L001:
-	OUT	(0FDh),A
-	PUSH	AF
-	LD	DE,06Ch
-	LD	HL,04000h
-	LD	C,27h
-	CALL	5
-	POP	AF
-	INC	A	
-	CP	8
-	JR	NZ,L001
-	LD	A,2
-        OUT	(0FDh),A
-	CALL	@@WR
-	LD	C,10h
-	LD	DE,06Ch
-	JP	5
-
-ABCD:
-	CP	'W'
+	JP	NZ,SETQ
 	LD	DE,ERR
-	JP	NZ,PERR
-	LD	A,(06Dh)
-	CP	' '
-	LD	DE,NAME
-	JP	Z,PERR
-	LD	DE,06Ch
-	LD	C,16h
-	CALL	5
-	LD	HL,0
-	LD	(06Ch+33),HL
-	LD	(06Ch+35),HL
-	INC	HL
-	LD	(06Ch+14),HL
-	LD	DE,4000h
-	LD	C,1Ah
-	CALL	5
-	LD	A,4
-L002:
-	OUT	(0FDh),A
-	PUSH	AF
-	LD	DE,06Ch
-	LD	HL,04000h
-	LD	C,26h
-	CALL	5
-	POP	AF
-	INC	A
-	CP	8
-	JR	NZ,L002
-	LD	A,2
-	OUT	(0FDh),A
-	CALL	@@RD
-	LD	DE,06Ch
-	LD	C,10h
-	JP	5
+	JR	PERR
+
+SETQQQ:
+	LD	A,0ABh
+	LD	(-1),A
+	LD	HL,SS
+	LD	DE,TAB
+	LD	BC,256
+	LDIR
+	LD	DE,OKK
+	JR	PERR
 
 ?0:
 	LD	A,(MODE)
 	CP	4
-	JP	NZ,PERR2
+	JR	NZ,SETQQ
 	LD	A,2
 	LD	(MODE),A
  	LD	A,0C9H
@@ -119,8 +95,8 @@ L002:
 	LD	(0FF0CH),A
 	XOR	A
 	LD	(0FD06H),A
-	LD	HL,S	
-	LD	DE,DEST
+	LD	HL,SS	
+	LD	DE,S_DEST
 	LD	BC,LEN
 	LDIR
 	LD	HL,KEY_HOOK
@@ -132,18 +108,31 @@ L002:
 	LD	BC,5
 	LDIR
 
+	LD	A,0AAh
+	LD	(-1),A
+
 	LD	A,(5Dh)
-	CP	'R'
+	CP	'$'
+	JR	Z,ABC2
+	LD	A,(6Dh)
+	CP	'$'
 	JR	Z,ABC
 AB:
-	CALL	MAKECOMP
-ABC:
-	LD	DE,MESS
-	LD	C,9
-	CALL	5
-	LD	A,0AAH
+	LD	A,0ABh
 	LD	(-1),A
-	RST	0
+	CALL	MAKECOMP
+	LD	A,0AAh
+	LD	(-1),A
+	LD	DE,MESS
+ABC:
+	LD	A,(5Dh)
+	CP	' '
+	JP	NZ,SETQ
+ABC2:
+	LD	DE,MESS
+	LD	A,'$'
+	LD	(NODI),A
+	JP	PERR
 
 ORGHOOK:
 	RST	30H
@@ -151,113 +140,6 @@ ORGHOOK:
 	DW	PROGRAM
 	RET
 
-@@RD:
-	LD	A,4
-	LD	(BANK),A
-@L1:
-	LD	HL,0
-	LD	BC,512
-@L2:
-	PUSH	BC
-	PUSH	HL
-	CALL	@VSWAP
-	POP	HL
-	LD	DE,L_BUF
-	ADD	HL,DE
-	POP	BC
-	DEC	BC
-	LD	A,B
-	OR	C
-	JR	NZ,@L2
-
-	LD	HL,04000h
-	LD	DE,06Ch
-	LD	C,26h
-	CALL	5
-
-	LD	A,(BANK)	; Обмен происходит
-	DEC	A		; для банок #3-#0
-	LD	(BANK),A
-	JR	NZ,@L1
-	RET
-
-@@WR:
-	LD	A,4
-	LD	(BANK),A
-
-@@L1:
-	LD	HL,04000h
-	LD	DE,06Ch
-	LD	C,27h
-	CALL	5
-
-	LD	HL,0h
-	LD	BC,512
-@@L2:
-	PUSH	BC
-	PUSH	HL
-	CALL	@VSWA2
-	POP	HL
-	LD	DE,L_BUF
-	ADD	HL,DE
-	POP	BC
-	DEC	BC
-	LD	A,B
-	OR	C
-	JR	NZ,@@L2
-
-	LD	A,(BANK)	; Обмен происходит
-	DEC	A		; для банок #3-#0
-	LD	(BANK),A
-	JR	NZ,@@L1
-	RET
-
-@VSWAP:
-	EX	DE,HL
-	LD	BC,400H
-	CALL	@ADDR
-	EX	DE,HL
-	LD	DE,4000h
-	ADD	HL,DE
-	LD	BC,98H+256*L_BUF
-	INIR
-	RET
-
-@VSWA2:
-	EX	DE,HL
-	LD	BC,440H
-	CALL	@ADDR
-	EX	DE,HL
-	LD	DE,4000h
-	ADD	HL,DE
-	LD	BC,98H+256*L_BUF
-	OTIR
-	RET
-
-@ADDR:				; Установка адреса VRAM
-	LD	A,(BANK)	; по номеру банки BANKA
-	ADD	A,B		; по смещению в B ( кол-во банок )
-	DEC	A
-	OUT	(99H),A
-	LD	A,8EH
-	NOP
-	NOP
-	OUT	(99H),A
-	LD	A,E		; Адрес берется из DE
-	NOP
-	NOP
-	OUT	(99H),A
-	LD	A,D
-	OR	C		; регулирование чтение/запись
-	NOP
-	NOP
-	OUT	(99H),A
-	RET
-
-BANK:	DB	0
-
-BUF2:
-	DS	L_BUF
 NAME:
 	DB	'name?',0dh,0Ah,'$'
 NERR:
@@ -267,18 +149,28 @@ NERR:
 ERR:
 	DB	'For MSX-2 only$'
 
+OKK:
+	DB	'FILE Set - OK',0Dh,0Ah
+
 MESS:
-	DB	' Double computer     version 3.1',0Dh,0Ah
+	DB	' Double computer     version 4.2/M',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
 	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah
+NODI:
+	DB	' Load             : < GRAPH >< F2 >',0Dh,0Ah
+	DB	' Save             : < GRAPH >< F3 >',0Dh,0Ah
 	DB	'Please, don''t use NetShell !$'
+
+SS	EQU	$
+
+	.dephase
 
 S	EQU	$
 
-	.phase	DEST
+	.phase	S_DEST
 
 AUTO:
 	RST	30H
@@ -309,6 +201,10 @@ PROGRAM:
 	JP	Z,MAKECOMP
 	CP	53
 	JP	Z,SETAUTO
+	CP	54
+	JP	Z,RDM
+	CP	55
+	JP	Z,WRM
 	JR	SAVHOOK
 RET?:
 	LD	(GRAPH),A
@@ -332,10 +228,6 @@ SETT:
 	LD	(COUNT),HL
 	LD	A,(COMP)
 	LD	(ATO),A
-;	LD	HL,0FD9Ah
-;	LD	DE,SAVEA
-;	LD	BC,5
-;	LDIR
        	LD	HL,AUTO
 RR:
 	LD	DE,0FD9Ah
@@ -345,11 +237,12 @@ RR:
 
 AAAA:
 	LD	A,B
-;	DI
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
 	PUSH	HL
+
+	CALL	@DI
 
 	IN	A,(0A8h)
 	PUSH	AF
@@ -357,7 +250,7 @@ AAAA:
 	CPL
 	PUSH	AF
 
-	LD	A,10101110B
+	LD	A,0ABh
 	LD	(-1),A
 	LD	A,0FFh
 	OUT	(0A8h),A
@@ -366,29 +259,21 @@ AAAA:
 
 	CALL	RESCR
 
-	LD	BC,4FCh
-	LD	DE,4
+	LD	BC,408h
 
 ZLOOP:
-	OUT	(C),D
-	INC	C
-	INC	C
-	OUT	(C),E
 	DEC	C
-	DEC	C
-
-	INC	D
-	INC	E
+	DEC	B
+	LD	A,B
+	OUT	(0FDh),A
+	LD	A,C
+	OUT	(0FEh),A
 
 	EXX
 
-	LD	HL,0000h
+	LD	HL,4000h
 	LD	DE,8000h
-	LD	A,B
-	CP	4
 	LD	BC,4000h
-	JR	NZ,LLOOP
-	DEC	BC
 
 LLOOP:
 	LD	A,(HL)
@@ -406,14 +291,14 @@ LLOOP:
 
 	EXX
 
-	DJNZ	ZLOOP
+	LD	A,B
+	OR	A
+	JR	NZ,ZLOOP
 
-	LD	A,3
-	OUT	(C),A
-	INC	C
-	INC	C
+	LD	A,2
+	OUT	(0FDh),A
 	LD	A,1
-	OUT	(C),A		
+	OUT	(0FEh),A		
 
         LD	SP,(SP_POINT)
 
@@ -436,35 +321,51 @@ LR01:
 	CALL	Z,NEWA
 	DJNZ	LR01
 
-;	XOR	A 		;for C Disk
-;	LD	(0F246h),A
-
 	POP	AF
 	LD	(0FFFFh),A
 	POP	AF
 	OUT	(0A8h),A
+
+	CALL	@EI
 
 	POP	HL
 	POP	DE
 	POP	BC
 	POP	AF
 
-;	EI
-
 	RET
 
-
 @SWAP:
+	LD	A,1
+
+VDDP:
+	LD	(FUN),A
 	LD	A,4
 	LD	(BANKA),A
-
 L1:
+ 	LD	A,(FUN)
+	CP	3
+	JR	NZ,LLFF
+	LD	A,(WR)
+	OR	A
+	CALL	Z,WRPAGE3
+LLFF:
 	LD	HL,0
 	LD	BC,512
 L2:
 	PUSH	BC
 	PUSH	HL
-	CALL	VSWAP
+	LD	A,(FUN)
+	DEC	A
+	PUSH	AF
+	CALL	Z,VSWAP
+	POP	AF
+	DEC	A
+	PUSH	AF
+	CALL	Z,COPY
+	POP	AF
+	DEC	A
+	CALL	Z,VLOAD
 	POP	HL
 	LD	DE,L_BUF
 	ADD	HL,DE
@@ -474,6 +375,13 @@ L2:
 	OR	C
 	JR	NZ,L2
 
+	LD	A,(FUN)
+	CP	3
+	JR	NZ,LLLF
+	LD	A,(WR)
+	OR	A
+	CALL	NZ,WRPAGE3
+LLLF:
 	LD	A,(BANKA)	; Обмен происходит
 	DEC	A		; для банок #3-#0
 	LD	(BANKA),A
@@ -484,8 +392,18 @@ NEWA:
 	LD	HL,0FFE7h
 	RET
 
+@DI:
+	LD	A,(0F3E0h)
+	AND	11011111b
+	JR	@DEI
+@EI:
+	LD	A,(0F3E0h)
+	OR	00100000b
+	JR	@DEI
+
 RESCR:
 	LD	A,48
+@DEI:
 	LD	C,1
 VDP:
 	OUT	(099h),A
@@ -561,25 +479,23 @@ MAKECO:
 	LD	B,A
 	LD	A,(ATO)
 	CP	B
-	JR	NZ,RRET
+	RET	NZ
 	LD	HL,(COUNT)
 	DEC	HL
 	LD	(COUNT),HL
 	LD	A,H
 	OR	L
-	JR	NZ,RRET
+	RET	NZ
 	LD	HL,MAXC
 	LD	(COUNT),HL
-	CALL	MAKECOMP
-RRET:
-	RET
-;	JP	SAVEA
 
 MAKECOMP:
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
 	PUSH	HL
+
+	CALL	@DI
 
 	IN	A,(0A8h)
 	PUSH	AF
@@ -589,20 +505,19 @@ MAKECOMP:
 
 	LD	(SP_POINT),SP
 
-	LD	A,10101110B
+	LD	A,0ABh
 	LD	(-1),A
+
 	LD	A,0FFh
 	OUT	(0A8h),A
 
-	LD	BC,4FCh
+	LD	BC,4FDh
 	LD	DE,4
 
 LOOP:
 	OUT	(C),D
 	INC	C
-	INC	C
 	OUT	(C),E
-	DEC	C
 	DEC	C
 
 	INC	D
@@ -611,7 +526,7 @@ LOOP:
 	PUSH	BC
 	PUSH	DE
 
-	LD	HL,0000h
+	LD	HL,4000h
 	LD	DE,8000h
 	LD	BC,4000h
 	LDIR
@@ -621,9 +536,8 @@ LOOP:
 
 	DJNZ	LOOP
 
-	LD	A,3
+	LD	A,2
 	OUT	(C),A
-	INC	C
 	INC	C
 	LD	A,1
 	OUT	(C),A
@@ -635,6 +549,9 @@ LOOP:
 	LD	(-1),A
 	POP	AF
 	OUT	(0A8h),A
+
+	CALL	@EI
+
 	POP	HL
 	POP	DE
 	POP	BC
@@ -643,29 +560,8 @@ LOOP:
 	RET
 
 @COPY:
-	LD	A,4
-	LD	(BANKA),A
-L01:
-	LD	HL,0
-	LD	BC,512
-L02:
-	PUSH	BC
-	PUSH	HL
-	CALL	COPY
-	POP	HL
-	LD	DE,L_BUF
-	ADD	HL,DE
-	POP	BC
-	DEC	BC
-	LD	A,B
-	OR	C
-	JR	NZ,L02
-
-	LD	A,(BANKA)	; Обмен происходит
-	DEC	A		; для банок #3-#0
-	LD	(BANKA),A
-	JR	NZ,L01
-	RET
+	LD	A,2
+	JP	VDDP
 
 COPY:
 	EX	DE,HL
@@ -680,6 +576,29 @@ COPY:
 	LD	BC,98H+256*L_BUF
 	OTIR
 	RET
+
+VLOAD:
+	EX	DE,HL
+	LD	BC,440h
+	LD	A,(WR)
+	OR	A
+	JR	Z,GLLL
+	LD	BC,0
+GLLL:
+	CALL	ADDR
+	EX	DE,HL
+	LD	DE,8000h
+	ADD	HL,DE
+	LD	BC,98H+256*L_BUF
+	LD	A,(WR)
+	OR	A
+	JR	Z,NLLL
+	INIR
+	RET
+NLLL:
+	OTIR
+	RET
+
 ;
 PSGCOPY:
 	LD	HL,PSGSAV
@@ -694,6 +613,149 @@ PSGCOPY1:
 	DJNZ	PSGCOPY1
 ;
 	RET
+
+RDM:
+	LD	A,B
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	CALL	@DI
+
+	IN	A,(0A8h)
+	LD	(B1),A
+
+	LD	A,(0FFFFh)
+	CPL
+	LD	(B2),A
+
+	LD	(SP_POINT),SP
+	LD	SP,STK			;STACK
+
+	LD	A,0A7h
+	LD	(0FFFFh),A
+
+	LD	A,0FFh
+	OUT	(0A8h),A
+
+	XOR	A
+	LD	(WR),A
+	LD	HL,TAB
+	LD	(TABP),HL
+	LD	A,7
+LLNN:
+	OUT	(0FEh),A
+	PUSH	AF
+	CALL	WRPAGE3
+	POP	AF
+	DEC	A
+	CP	3
+	JR	NZ,LLNN			
+;	LD	A,7
+;	OUT	(0FEh),A
+;	CALL	VDDP
+	JR	FPR
+
+WRM:
+	LD	A,B
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	CALL	@DI
+
+	IN	A,(0A8h)
+	LD	(B1),A
+	LD	A,(0FFFFh)
+	CPL
+	LD	(B2),A
+
+	LD	(SP_POINT),SP
+	LD	SP,STK			;STACK
+
+	LD	A,0A7h
+	LD	(0FFFFh),A
+	LD	A,0FFh
+	OUT	(0A8h),A
+
+	LD	A,1
+	LD	(WR),A
+	LD	A,7
+	LD	HL,TAB
+	LD	(TABP),HL
+NNLL:
+	OUT	(0FEh),A
+	PUSH	AF
+	CALL	WRPAGE3
+	POP	AF
+	DEC	A
+	CP	3
+	JR	NZ,NNLL
+;	LD	A,7
+;	OUT	(0FEh),A
+;	CALL	VDDP
+;	XOR	A
+;	LD	(WR),A
+FPR:				;считывание испорченной страницы
+;	LD	HL,TAB
+;	LD	(TABP),HL
+;	CALL	WRPAGE3
+
+	LD	A,1
+	OUT	(0FEh),A
+
+	LD	SP,(SP_POINT)
+
+	LD	A,(B2)
+	LD	(0FFFFh),A
+
+	LD	A,(B1)
+	OUT	(0A8h),A
+
+	CALL	@EI
+
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+	RET
+
+B1:	DB	0
+B2:	DB	0
+
+WRPAGE3:
+	LD	B,16
+	LD	HL,8000h
+LLLL:
+	PUSH	BC
+	PUSH	HL
+	LD	HL,(TABP)
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	INC	HL
+	LD	(TABP),HL
+	POP	HL	
+	PUSH	HL
+	LD	A,(WR)
+	OR	A
+	SCF
+	JR	NZ,OK2			;Z
+	CCF
+OK2:
+	CALL	@EI
+	LD	A,0
+	LD	BC,02F9h
+	CALL	0F995h			;4010h
+	CALL	@DI
+	POP	HL
+	LD	DE,400h
+	ADD	HL,DE
+	POP	BC
+	DJNZ	LLLL	
+	RET        
 ;
 ;
 PSGSAV:
@@ -706,11 +768,130 @@ COUNT:	DW	1000
 ;
 ;
 BANKA:	DB	0
+
+FUN:	DB	0
+WR:	DB	0
+TABP:	DW	TAB
+TAB:	DS	256
+
 BUF	EQU	$	; 2*L_BUF
 ;
 	.dephase
 
 LEN	EQU	$ - S + 1
+LEN2	EQU	$ - SSS + 1
+
+SETQ:
+	LD	A,0C9h
+	LD	(038h),A
+	LD	HL,5Ch+12
+	LD	DE,5Ch+13
+	LD	BC,20h
+	LD	(HL),0
+	LDIR
+
+	CALL	0F368h
+
+	LD	DE,05Ch
+	CALL	4462h
+	OR	A
+	JR	Z,OK1
+
+	LD	DE,05Ch
+	CALL	461Dh
+	LD	HL,0
+	LD	(05Ch+33),HL
+	LD	(05Ch+35),HL
+	INC	HL
+	LD	(05Ch+14),HL
+	LD	DE,8000h
+	CALL	5058h
+	CALL	505Dh
+	LD	B,128
+	LD	DE,TAB2
+LLL:
+	PUSH	BC
+	PUSH	DE
+	PUSH	IX
+	LD	HL,400h
+	LD	DE,05Ch
+	CALL	47BEh
+	POP	IX
+	LD	HL,(078h)
+	CALL	CALC
+	POP	DE
+	POP	BC
+	EX	DE,HL
+	LD	(HL),E
+	INC	HL
+	LD	(HL),D
+	INC	HL
+	EX	DE,HL
+	DJNZ	LLL
+
+	LD	DE,05Ch
+	CALL	456Fh
+	CALL	0F36Bh
+
+	JP	SETQ
+OK1:
+	CALL	505Dh
+	LD	B,127
+	LD	HL,(076h)
+	PUSH	HL
+	CALL	CALC
+	LD	(TAB2),HL
+	POP	HL
+	LD	DE,TAB2+2
+GGGG:
+	PUSH	DE
+	PUSH	IX
+	PUSH	BC
+	CALL	41F4h	
+	POP	BC
+	POP	IX
+	POP	DE
+	PUSH	HL
+	PUSH	DE
+	CALL	CALC
+	POP	DE
+	EX	DE,HL
+	LD	(HL),E
+	INC	HL
+	LD	(HL),D
+	INC	HL
+	EX	DE,HL
+	POP	HL
+	DJNZ	GGGG
+
+SETQR:
+	CALL	0F36Bh
+
+	LD	HL,TAB2
+	LD	DE,SS
+	LD	BC,256
+	LDIR
+
+	JP	SETQQQ
+
+CALC:
+	EX	DE,HL
+	LD	A,E
+	SUB	2
+	JR	NC,JJ
+	DEC	D
+JJ:
+	ADD	A,A
+	LD	E,A
+	LD	A,D
+	ADC	A,D
+	LD	D,A
+	LD	L,(IX+12)
+	LD	H,(IX+13)
+	ADD	HL,DE
+	RET  
+
+TAB2	EQU	$
 
 	END 
 

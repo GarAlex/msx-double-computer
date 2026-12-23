@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Run DC.MAC on simulated MSX memory layouts.
+usage: M80=/path/to/M80.COM tools/test_slots.py
+Slots, mapper, VRAM, VDP registers and PSG are modelled; there is no real BIOS
+or disk ROM, so this does not replace a test on openMSX or a real machine."""
+import os,random,re,subprocess,sys,tempfile,shutil
+from concurrent.futures import ProcessPoolExecutor
+here=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,here)
+# name: RAM slot, expanded slots, RAM KB, options
+OK={'Yamaha-like 3-2':((3,2),{3},128,{}),'RAM 3-0, slot 0 expanded':((3,0),{0,3},128,{}),
+ 'RAM 3-3':((3,3),{3},256,{}),'RAM 0-2':((0,2),{0},128,{}),'RAM 3, not expanded':((3,0),set(),128,{}),
+ 'RAM in cartridge slot 1':((1,0),{0,3},512,{}),'RAM 2-1, 16 KB VRAM option':((2,1),{2,3},128,{'tail':' V'})}
+BAD={'64 KB mapper':((3,2),{3},64,{},'mapped RAM'),'RAM without mapper':((3,0),{3},64,{'nomap':1},'mapped RAM'),
+ 'MSX1':((3,2),{3},128,{'rom':0},'MSX-2'),'64 KB VRAM':((3,2),{3},128,{'mode':2},'video memory'),
+ 'MSX-DOS 2':((3,2),{3},256,{'dos':0x22},'MSX-DOS 1'),'R with no second computer':((3,2),{3},128,{'tail':' R'},'No second')}
+
+class Machine:
+    def __init__(s,slot,exp,kb,o):
+        s.p,s.s=slot;s.exp=exp;s.n=kb//16;s.o=o;R=random.Random(7);s.R=R
+        s.seg=[bytearray(R.randbytes(16384)) for _ in range(s.n)]
+        s.map=[3,2,1,0];s.a8=s.p*0x55;s.sub=[0]*4
+        if s.p in exp:s.sub[s.p]=s.s*0x55
+        s.vram=bytearray(R.randbytes(131072));s.vr=[0]*64;s.latch=None;s.va=0;s.psg=bytearray(R.randbytes(16));s.pi=0;s.badw=0
+    def page(s,a):
+        g=a>>14;p=s.a8>>2*g&3;q=s.sub[p]>>2*g&3 if p in s.exp else 0
+        if (p,q)!=(s.p,s.s if s.p in s.exp else 0):return None
+        return s.seg[(3-g if s.o.get('nomap') else s.map[g])%s.n]
+    def __getitem__(s,a):
+        p3=s.a8>>6
+        if a==65535 and p3 in s.exp:return s.sub[p3]^255
+        g=s.page(a);return 0xC7 if g is None else g[a&16383]
+    def __setitem__(s,a,v):
+        p3=s.a8>>6
+        if a==65535 and p3 in s.exp:s.sub[p3]=v;return
+        g=s.page(a)
+        if g is None:s.badw+=1
+        else:g[a&16383]=v
+    def inp(s,p):
+        if p==0xA8:return s.a8
+        if p==0xA2:return s.psg[s.pi]
+        if p==0x98:v=s.vram[s.vad()];s.va=(s.va+1)&16383;return v
+        if p in range(0xFC,0x100):raise SystemExit('mapper port read')
+        return 255
+    def vad(s):return (s.vr[14]&7)<<14|s.va
+    def outp(s,p,v):
+        if p==0xA8:s.a8=v
+        elif p>=0xFC:s.map[p-0xFC]=v
+        elif p==0xA0:s.pi=v&15
+        elif p==0xA1:s.psg[s.pi]=v
+        elif p==0x98:s.vram[s.vad()]=v;s.va=(s.va+1)&16383
+        elif p==0x99:
+            if s.latch is None:s.latch=v
+            else:
+                if v&128:s.vr[v&63]=s.latch
+                else:s.va=(v&63)<<8|s.latch
+                s.latch=None
+
+def run(a):
+    name,cfg,com,sy=a
+    import z80
+    slot,exp,kb,o=cfg[:4];m=Machine(slot,exp,kb,o);z80.M=m;z80.inp=m.inp;z80.outp=m.outp
+    def poke(a,*b):
+        for i,v in enumerate(b):m[a+i]=v
+    for i in range(4):poke(0xFCC1+i,128 if i in exp else 0)
+    poke(0xF313,o.get('dos',0));poke(0xFAFC,o.get('mode',4)|0x89);poke(0xFDCC,*[0xC9]*5);poke(0xFD9A,*[0xC9]*5)
+    for i in range(8):poke(0xF3DF+i,0x60+i)
+    for i in range(16):poke(0xFFE7+i,0x80+i if i!=6 else 5)
+    poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);t=o.get('tail','').encode();poke(0x80,len(t),*t,13);poke(0x100,*com)
+    out=[]
+    def go(stop,limit=9_000_000):
+        while limit:
+            limit-=1;pc=z80.PC
+            if pc in stop:return pc
+            if pc==0xC and m.a8&3==m.p:
+                assert z80.r[7]==(128 if 0 in exp else 0) and z80.pair(2,None)==0x2D
+                z80.r[7]=o.get('rom',1);z80.PC=z80.pop();continue
+            if pc==0xF006:
+                assert z80.r[1]==9;d=z80.pair(1,None)
+                while m[d]!=36:out.append(chr(m[d]));d+=1
+                z80.PC=z80.pop();continue
+            z80.step()
+        raise SystemExit(name+': no end, PC %04X'%pc)
+    z80.SP=0xEFF0;z80.PC=0x100
+    before=[bytes(x) for x in m.seg];go({0})
+    text=''.join(out)
+    if len(cfg)>4:
+        if cfg[4] not in text:return name,'wrong message: '+text
+        ds=sum(x!=y for p,q in zip(before,m.seg) for x,y in zip(p,q))
+        if 'R' not in o.get('tail','') and ds>40:return name,'memory changed: %d bytes'%ds
+        if m[0xFDCC]!=0xC9:return name,'hook installed'
+        return name,None
+    err=[]
+    def want(c,t):
+        if not c:err.append(t)
+    small='V' in o.get('tail','')
+    vsz=16384 if small else 65536
+    want('version 5.0' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
+    want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
+    # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
+    def irq():
+        rom=next(p for p in range(4) if p!=m.p);m.a8=m.p*0x50|rom*5
+        if m.p in exp:m.sub[m.p]=(m.s*0x50)|(m.s+1&3)*5
+    regs=lambda:(bytes(z80.r[:6]),z80.r[7],z80.SP,m.a8,list(m.sub))
+    def hook(addr,key,stop=0xEEEE):
+        z80.push(stop);z80.r[7]=key;z80.PC=addr
+        return go({stop,0})
+    def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg[:14])
+    skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B81))|set(range(0x2F00,0x3000)) # program, buffer, test stack
+    def same(a,b,t):
+        for i in range(4):
+            d=[j for j in range(16384) if a[0][i][j]!=b[0][i][j] and not(i==0 and j in skip)]
+            want(not d,'%s: RAM page %d, %d bytes from %04X'%(t,i,len(d),d[0] if d else 0))
+        want(a[1]==b[1],t+': VRAM');want(a[2]==b[2],t+': PSG')
+    def dirty(k):
+        for i in range(4):
+            for j in range(0,0x2E00,97):
+                m.seg[i][j+0x100]=(j*k+i)&255
+        m.vram[:vsz]=random.Random(k).randbytes(vsz);m.psg[:14]=random.Random(k+9).randbytes(14)
+    K=0xFDCC
+    # copy, change this computer, swap, change that one, swap back
+    irq();z80.SP=0xEFE0;z80.r[:6]=[1,2,3,4,5,6]
+    s0=state();g0=regs();hook(K,50);want(hook(K,48)==0xEEEE,'copy return')
+    want(regs()==(g0[0][:0]+bytes([48])+g0[0][1:],48,*g0[2:]),'registers after copy');same(s0,state(),'copy keeps this computer')
+    dirty(3);s1=state();g1=regs();hook(K,50);go1=hook(K,49);want(go1==0xEEEE,'swap 1');want(regs()[2:]==g1[2:],'slots after swap')
+    same(s0,state(),'swap shows the copy');want([m.vr[i] for i in range(8)]==[0x60+i for i in range(8)] and m.vr[23]==0x8F,'VDP registers')
+    dirty(5);s2=state();hook(K,50);hook(K,49);same(s1,state(),'swap back')
+    hook(K,50);hook(K,49);same(s2,state(),'swap again');hook(K,50);hook(K,49)
+    # other keys do nothing
+    x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
+    # auto copy: on, wait for the period to end, other computer must have it off
+    hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
+    hook(0xFD9A,0);hook(0xFD9A,0);same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
+    want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(m[sy['COUNT']]|m[sy['COUNT']+1]<<8==1800,'auto period')
+    want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
+    if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')
+    return name,'; '.join(err) or None
+
+def main():
+    m80=os.environ.get('M80') or sys.exit('Set M80=/path/to/M80.COM')
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copyfile(m80,d+'/M80.COM')
+        t=open(os.path.join(here,'..','DC.MAC'),encoding='utf-8').read()
+        open(d+'/SRC.MAC','wb').write(t.replace('\n','\r\n').encode('koi8-r')+b'\x1a')
+        p=subprocess.run([sys.executable,here+'/cpm.py',d,'M80.COM','SRC,SRC=SRC'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
+        if 'No Fatal error' not in p.stdout:sys.exit(p.stdout+p.stderr)
+        subprocess.run([sys.executable,here+'/rel.py',d+'/SRC.REL',d+'/o'],check=True)
+        com=open(d+'/o','rb').read();prn=open(d+'/SRC.PRN',encoding='latin1').read()
+    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s.*\b%s\b'%k if k=='TOP' else r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','TOP')}
+    print('%d bytes, resident part ends at %04X (limit FAF5), %d free'%(len(com),sy['TOP'],0xFAF5-sy['TOP']))
+    jobs=[(k,v,com,sy) for k,v in {**OK,**BAD}.items()];bad=0
+    with ProcessPoolExecutor(min(6,os.cpu_count() or 2)) as ex:
+        for n,e in ex.map(run,jobs):
+            bad+=bool(e);print('FAIL' if e else 'ok  ',n,'- '+e if e else '',flush=True)
+    sys.exit(bool(bad))
+if __name__=='__main__':main()

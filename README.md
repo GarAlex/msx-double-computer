@@ -3,6 +3,28 @@
 A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 128 KB of VRAM into two independent 64 KB computers, switched with GRAPH then CTRL.
 
+The name is Double Computer. "GFI", used for the first version's files, was just a
+combination of letters that sounded good.
+
+## Version 5.0 (branch `modern_rebuild`)
+
+A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
+
+- needs MSX-DOS 1, 128 KB of VRAM and a 128 KB memory mapper that holds the RAM
+  of all four pages; it finds the slot itself and explains why if it cannot run
+- lives in normal RAM at F975h, like 1.10, so no network module is needed
+- swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
+  mapper pages 0-3
+- swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
+- `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
+- `R` option: keep the second computer that is already in memory
+
+Not included yet: saving and loading a computer to a file (3.1 and 4.2).
+BASIC's `PLAY` overwrites the program, as it did with 1.x.
+
+Status: tested only on simulated slot layouts (`tools/test_slots.py`), not yet on
+an MSX emulator or a real machine.
+
 ## Authors
 
 - **Ted Chary** and **Igor "Garry" Nosyrev** wrote the first version (1989).
@@ -49,3 +71,4 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
+- `tools/test_slots.py`: runs version 5.0 on simulated memory layouts

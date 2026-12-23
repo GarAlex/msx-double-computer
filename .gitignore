@@ -3,3 +3,4 @@
 M80.COM
 *.ROM
 *.rom
+__pycache__/

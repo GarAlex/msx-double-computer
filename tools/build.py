@@ -15,8 +15,8 @@ data=text.replace('\r\n','\n').replace('\n','\r\n').encode('koi8-r')+b'\x1a'
 with tempfile.TemporaryDirectory() as d:
     shutil.copyfile(m80,os.path.join(d,'M80.COM'))
     open(os.path.join(d,'SRC.MAC'),'wb').write(data)
-    p=subprocess.run([sys.executable,'-I',os.path.join(here,'cpm.py'),d,'M80.COM','SRC,SRC=SRC'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
+    p=subprocess.run([sys.executable,os.path.join(here,'cpm.py'),d,'M80.COM','SRC,SRC=SRC'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
     if p.returncode or 'No Fatal error' not in p.stdout:sys.exit('M80 failed:\n'+p.stdout+p.stderr)
     os.makedirs(os.path.dirname(os.path.abspath(out)),exist_ok=True)
-    subprocess.run([sys.executable,'-I',os.path.join(here,'rel.py'),os.path.join(d,'SRC.REL'),out],check=True)
+    subprocess.run([sys.executable,os.path.join(here,'rel.py'),os.path.join(d,'SRC.REL'),out],check=True)
 print(out,os.path.getsize(out),'bytes')

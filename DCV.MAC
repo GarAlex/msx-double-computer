@@ -8,7 +8,7 @@
 ;
 ; The program has two parts, as in DC.MAC. The place of part 1 (F980h-FADFh) is not
 ; exchanged, so in the other computer it holds part 2. That is in video memory and
-; cannot run there: part 2 is four overlays, loaded one after another into WINDOW.
+; cannot run there: part 2 is five overlays, loaded one after another into WINDOW.
 ;
 ;	F975h	PROGRAM		same code in both computers, so exchanging it is harmless
 ;	F980h	KEEP		part 1 and WINDOW, or part 2 in the other computer
@@ -47,6 +47,8 @@ LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
 KEEP		EQU	0F980h	;both must be multiples of L_BUF
 TAIL		EQU	0FAE0h
 L_WIN		EQU	80
+ENASLT		EQU	0024h
+SLTTBL		EQU	0FCC5h	;slot 0 register, kept by the BIOS
 WINDOW		EQU	TAIL-L_WIN
 REQ		EQU	WINDOW-1	;used only during a swap or copy
 SOURCE		EQU	WINDOW-2
@@ -145,6 +147,16 @@ MAPPER:
 	LD	A,5
 	LD	(P_MODE),A
 BIG:
+	LD	A,(EXPTBL)	;SLOT0 is only for an expanded slot 0 without our RAM
+	OR	A
+	JP	P,NOSL0
+	LD	A,(V_PRIM)
+	OR	A
+	JR	NZ,SL0
+NOSL0:
+	LD	A,0C9h
+	LD	(SLOT0),A
+SL0:
 	LD	A,(V_EXP)
 	OR	A
 	JR	NZ,EXPANDED
@@ -312,7 +324,7 @@ E_VRAM:
 E_RAM:
 	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.6',0Dh,0Ah
+	DB	' Double computer V   version 0.7',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -325,14 +337,14 @@ S	EQU	$
 	.phase	DEST
 
 PROGRAM:
+	PUSH	HL
+	LD	HL,LAST
 	LD	B,A
+	LD	A,(HL)		;the key before this one
+	LD	(HL),B
+	POP	HL
 	CP	50		;GRAPH
-	JR	Z,SETG
-	LD	A,(GRAPH)
-	OR	A
-	JR	Z,PASS
-	XOR	A
-	LD	(GRAPH),A
+	JR	NZ,PASS
 	LD	A,B
 	CP	COPY
 	JR	Z,ASK
@@ -346,9 +358,6 @@ PROGRAM:
 	LD	A,(AUTO)
 	CPL
 	LD	(AUTO),A
-	JR	PASS
-SETG:
-	LD	(GRAPH),A
 PASS:
 	LD	A,B
 OLDKEY:
@@ -424,6 +433,12 @@ LOAD1:
 	INC	HL
 	DJNZ	LOAD1
 	JP	WINDOW
+
+; Set the page at H to the slot 0-x in bits 2-3 of A
+SLOT0:
+	AND	0Ch
+	OR	80h
+	JP	ENASLT
 
 ISSWAP:
 	LD	A,(REQ)
@@ -534,7 +549,7 @@ CHGE:
 OLDCHG:
 	DS	5,0C9h
 
-GRAPH:	DB	0
+LAST:	DB	0
 AUTO:	DB	0
 COUNT:	DW	MAXC
 WHAT:	DB	0
@@ -676,7 +691,7 @@ VLOOP:
 	ADD	HL,DE
 	EX	DE,HL
 	JR	C,VLOOP
-	LD	DE,KEEP+3*L_WIN
+	LD	DE,KEEP+4*L_WIN
 	JP	LOAD
 END2	EQU	$
 	DS	WINDOW+L_WIN-$
@@ -736,6 +751,33 @@ END3	EQU	$
 
 	.dephase
 
+S24	EQU	$
+
+; Overlay 4, short, between 2 and 3: the secondary slot register of slot 0. The Yamaha
+; AX350II has a part of its BASIC in slot 0-1, so each computer needs its own setting.
+; This program is in page 3 and cannot reach the register, so the BIOS does it, with
+; the value it keeps in SLTTBL.
+	.phase	WINDOW
+
+	IN	A,(0A8h)
+	AND	0FCh
+	OUT	(0A8h),A
+	LD	A,(SLTTBL)
+	PUSH	AF
+	LD	H,40h
+	CALL	SLOT0
+	POP	AF
+	RRCA
+	RRCA
+	LD	H,80h
+	CALL	SLOT0
+	LD	DE,KEEP+3*L_WIN
+	JP	LOAD
+END4	EQU	$
+	DS	WINDOW+TAIL-KEEP-4*L_WIN-$
+
+	.dephase
+
 LEN2	EQU	$-S2
 I_SEC	EQU	P_SEC-WINDOW+S2
 I_PRIM	EQU	P_PRIM-WINDOW+S2
@@ -748,6 +790,9 @@ I_SIZE	EQU	P_SIZE-WINDOW+S22
 	ENDIF
 	IF	TOPT GT LIMIT
 	.ERROR TOO LONG T
+	ENDIF
+	IF	(LEN2 GT TAIL-KEEP)
+	.ERROR TOO LONG 3
 	ENDIF
 	IF	(END0 GT TAIL) OR (END1 GT TAIL) OR (END2 GT TAIL) OR (END3 GT TAIL)
 	.ERROR TOO LONG 2

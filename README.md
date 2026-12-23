@@ -71,7 +71,8 @@ one is active is set in the secondary slot register of slot 0. Up to 5.5 this re
 not switched with the computers. With BASIC on both, CALL SYSTEM on one made the other
 report "Illegal function call" at its next command; so did a computer brought back after a
 restart. The program and its variables were intact. Since 5.6 each computer has its own
-setting. `DC` reads the register itself.
+setting, and since V 0.7 in `DCV` too. `DC` reads the register itself. `DCV` cannot reach it
+from page 3, so it lets the BIOS set it from the copy that the BIOS keeps (SLTTBL).
 
 Only slot 0 is handled. Other expanded slots that do not hold the RAM keep one common
 setting for both computers.
@@ -87,10 +88,10 @@ system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX
 takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
 `DCV` does the same since 0.6, but there the second part sleeps in video memory, where the
-Z80 cannot run it. So it is four pieces of 80 bytes, loaded one after another into a window
-in part 1. A program that uses too much video memory destroys them, so they are checked
-first: if they are damaged, the keys do nothing. The space is nearly full again: 1 byte in
-part 1, and 32 bytes in video memory.
+Z80 cannot run it. So it is four pieces of 80 bytes and one of 32, loaded one after another
+into a window in part 1. A program that uses too much video memory destroys them, so they are checked
+first: if they are damaged, the keys do nothing. In 0.7 only 2 bytes are free in
+part 1, and none in video memory except small gaps inside the pieces.
 
 ### When a swap happens
 
@@ -126,7 +127,7 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4 to 5.6 and V 0.6 are tested
+light is right on the real machine now. 5.4 to 5.6, V 0.6 and V 0.7 are tested
 only in openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
@@ -150,7 +151,7 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
 Status: 0.2 added the SCREEN guard, 0.3 the waiting swap, 0.4 skips the Arabic menu,
-0.5 keeps the keyboard lights, 0.6 has two parts and retrieve. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+0.5 keeps the keyboard lights, 0.6 has two parts and retrieve, 0.7 has the slot 0 setting. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -190,7 +191,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 5.6 and V 0.6 on a real machine
+- Test 5.6 and V 0.7 on a real machine
 - One program for both: it checks the machine and installs the method that fits
 - Auto copy waits until the program waits for a key, so in most games it never happens
 - Save and load in `DCV` too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
@@ -202,7 +203,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.6 and V 0.6, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.6 and V 0.7, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`

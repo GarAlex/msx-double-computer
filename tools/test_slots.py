@@ -97,7 +97,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.1' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 5.2' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.

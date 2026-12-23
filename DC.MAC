@@ -1,5 +1,5 @@
 
-; Double Computer 5.1 - portable version.
+; Double Computer 5.2 - portable version.
 ;
 ; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
 ; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
@@ -19,6 +19,7 @@ L_DEST2		EQU	29
 DEST3		EQU	0FFD9h	;unused, before RG8SAV
 L_DEST3		EQU	14
 WAIT		EQU	3	;interrupts CHGET must have waited
+RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
 SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
 GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
 FCERR		EQU	475Ah	;BASIC: Illegal function call
@@ -207,6 +208,7 @@ EXPANDED:
 	LD	DE,OLDCHG
 	LD	BC,5
 	LDIR
+	CALL	NOMENU
 	LD	A,0C3h
 	LD	(KEY_HOOK),A
 	LD	(SCR_HOOK),A
@@ -245,6 +247,47 @@ PRINT:
 	LD	C,9
 	CALL	5
 	JP	0
+
+; Arabic Yamahas show a menu in SCREEN 7 the first time BASIC says Ok. It fills
+; all 128 KB of VRAM, so it would destroy the other computer. The hook routine is
+;	EI / LD HL,next / LD (H.READ+2),HL / CALL menu ...
+; so if it looks like that, set the next address now.
+NOMENU:
+	LD	A,(RDY_HOOK)
+	CP	0F7h		;RST 30h: a routine in another slot
+	RET	NZ
+	LD	HL,(RDY_HOOK+2)
+	LD	DE,MENU
+	LD	B,8
+NM1:
+	PUSH	BC
+	PUSH	DE
+	LD	A,(RDY_HOOK+1)
+	CALL	RDSLT
+	POP	DE
+	POP	BC
+	LD	C,A
+	LD	A,(DE)
+	OR	A
+	JR	Z,NM2
+	CP	C
+	RET	NZ
+	JR	NM3
+NM2:
+	LD	A,(NEXT+1)	;collect the address, low byte first
+	LD	(NEXT),A
+	LD	A,C
+	LD	(NEXT+1),A
+NM3:
+	INC	HL
+	INC	DE
+	DJNZ	NM1
+	LD	HL,(NEXT)
+	LD	(RDY_HOOK+2),HL
+	RET
+
+MENU:	DB	0FBh,21h,0,0,22h,09h,0FFh,0CDh
+NEXT:	DW	0
 
 ; Copy bits 6-7 of A to every page of the slot register value
 SPREAD:
@@ -303,7 +346,7 @@ CH2:
 	OUT	(0FEh),A
 	POP	HL
 	LD	DE,E_REST
-	JR	FAIL
+	JP	FAIL
 
 V_PRIM:	DB	0
 V_SEC:	DB	0
@@ -327,7 +370,7 @@ E_RAM:
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer     version 5.1',0Dh,0Ah
+	DB	' Double computer     version 5.2',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah

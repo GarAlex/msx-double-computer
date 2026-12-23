@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run build/DC.COM and build/DCV.COM in openMSX with a real Philips NMS 8250 BIOS.
 usage: OPENMSX=/path/to/openmsx ROMS=/dir/with/system/roms tools/test_openmsx.py [name filter]
+If ROMS has ax350ii_basic-bios2, _msx2sub, _arabic and _disk.rom, a Yamaha AX350II is tested too.
 BASIC cases: no disk ROM needed. All pages are set to RAM and small stand-ins for the
 MSX-DOS entry points are put in place.
 DOSDIR=directory with MSXDOS.SYS and COMMAND.COM: a real MSX-DOS session (RAM in 3-2).
@@ -45,6 +46,13 @@ def xml(ram,sub,kb,fdc=None,kind=None,bios=(BIOS,SUB)):
 <VDP id="VDP"><io base="0x98" num="4" type="O"/><io base="0x98" num="2" type="I"/><version>V9938</version><vram>128</vram></VDP>
 <PSG id="PSG"><type>YM2149</type><io base="0xA0" num="4" type="IO"/><sound><volume>21000</volume></sound></PSG>
 <RTC id="Real time clock"><io base="0xB4" num="2" type="O"/><io base="0xB5" num="1" type="I"/><sramname>t.cmos</sramname></RTC></devices></msxconfig>'''.replace('V9938','V9958' if bios==MSX2P else 'V9938').replace('>int<','>jp_ansi<' if bios==MSX2P else '>int<')
+def arabic(): # Yamaha AX350II: slot 0 expanded with an Arabic ROM in 0-1, sub ROM and disk in 3-1, RAM in 3-2
+    f=lambda n:hashlib.sha1(open(os.path.join(roms,n+'.rom'),'rb').read()).hexdigest()
+    x=xml('3-2','3-1',128,None,None,(f('ax350ii_basic-bios2'),f('ax350ii_msx2sub')))
+    x=x.replace('<primary slot="0">','<primary slot="0"><secondary slot="0">',1)
+    x=x.replace('</primary>','</secondary><secondary slot="1"><ROM id="Arabic"><mem base="0x4000" size="0x8000"/><rom><sha1>%s</sha1></rom></ROM></secondary></primary>'%f('ax350ii_arabic'),1)
+    i=x.index('</ROM>',x.index('Sub ROM'))+6;x=x[:i].replace('id="Sub ROM"><mem base="0x0000" size="0x10000"/>','id="Sub ROM"><mem base="0x0000" size="0x4000"/>')+x[i:];i=x.index('</ROM>',x.index('Sub ROM'))+6
+    return x[:i]+'<WD2793 id="FDC"><connectionstyle>National</connectionstyle><mem base="0x4000" size="0x8000"/><rom_visibility base="0x4000" size="0x4000"/><rom><sha1>%s</sha1></rom><drives>1</drives></WD2793>'%f('ax350ii_disk')+x[i:]
 def shell(com): # DC.COM, then echo typed keys instead of returning to DOS
     b=bytearray(com);i=b.index(b'\x0e\x09\xcd\x05\x00\xc3\x00\x00');n=0x100+len(b)
     b[i+5:i+8]=bytes([0xC3,n&255,n>>8]);b+=bytes([0xFB,0x0E,1,0xCD,5,0,0xC3,n&255,n>>8]);m=0x100+len(b)
@@ -66,6 +74,7 @@ MSTEPS=[(12,'install'),(14,'other'),(0,'say {10 ON ERROR GOTO 90}'),(3,'say {20 
 SSTEPS=[(20,'scr start'),(0,'type one'),(2,'key 0x02'),(8,'scr two'),(0,'type second'),(2,'scr two2'),(0,'key 0x02'),(8,'type back'),(2,'scr one'),(0,'key 0x02'),(8,'scr two3'),(0,'fin')]
 DSTEPS=[(14,'type "\\r"'),(4,'say DC'),(8,'scr start'),(0,'say FIRST'),(3,'key 0x02'),(8,'scr two'),(0,'say SECOND'),(3,'say {DIR}'),(5,'scr dir2'),
  (0,'say {COPY DC.COM NEW.COM}'),(8,'key 0x02'),(8,'scr one'),(0,'say {DIR}'),(5,'scr dir1'),(0,'say DC'),(5,'scr again'),(0,'fin')]
+ASTEPS=[(20,'type "\\r"'),(5,'say DC'),(8,'scr start'),(0,'key 0x02'),(8,'other'),(0,'say BASIC'),(12,'say {?"<";5;">"}'),(4,'scr arabic'),(0,'other'),(0,'key 0x02'),(8,'say BACK'),(3,'scr back'),(0,'fin')]
 TCL=r'''
 set renderer none
 set throttle off
@@ -113,25 +122,25 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.3' if v else 'version5.1'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind=='modes' else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.4' if v else 'version5.2'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write(xml(*cfg))
+        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind=='arabic' else xml(*cfg))
         h=lambda b:' '.join(str(x) for x in b)
         t=TCL.replace('@LOG@',d+'/log').replace('@INT@',h(INT)).replace('@RDS@',h(RDS)).replace('@BDO@',h(BDO)).replace('@COM@',h(com))
         if name.startswith('DCV V'):t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 86 13}')
         if dos:
             os.mkdir(d+'/disk');t+='diska {%s/disk}\n'%d
-            if dos=='session':
+            if dos in('session','arabic'):
                 for f in('MSXDOS.SYS','COMMAND.COM'):shutil.copyfile(os.path.join(os.environ['DOSDIR'],f),d+'/disk/'+f)
             else:
                 shutil.copyfile(os.environ['DOSSYS'],d+'/disk/MSXDOS.SYS')
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS}.get(kind,STEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS}.get(kind,STEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
         try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
@@ -150,6 +159,9 @@ def run(it):
         n=5 if name.startswith('DCV V') else 7;got=re.findall(r'^=modes (.*)',log,re.M);o=re.findall('^=other (.*)',log,re.M)
         want(got==[' '.join(['0']*n+['5']*(13-n))],'errors by mode: %s'%got);want(len(o)==4 and len(set(o))==1,'the other computer changed: %s'%o)
         want('Illegalfunctioncall' in sq('refused'),'expression refused');want(val('comma')=='5','SCREEN ,2');want(val('two')=='6','swap still works');return name,bad
+    if dos=='arabic':
+        o=re.findall('^=other (.*)',log,re.M);want(ver in sq('start'),'start message');want(val('arabic')=='5','BASIC starts without the menu')
+        want(len(o)==2 and o[0]==o[1],'the other computer changed');want('BACK' in sq('back') and '<GRAPH>' in sq('back'),'back to computer 1');return name,bad
     if dos=='shell':
         last=lambda n:sq(n).split('<F1>')[-1]
         want(ver in sq('start'),'start message');want(ver in sq('two') and last('two')=='','computer 2 starts')
@@ -175,6 +187,7 @@ if __name__=='__main__':
     if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'SCREEN modes on MSX2+':('3-2','3-1',128,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
     if os.environ.get('DOSDIR'):
         all_.update(DOS);all_.update(VDOS)
+        if os.path.exists(os.path.join(roms,'ax350ii_arabic.rom')):all_.update({k:('3-2','3-1',128,None,'arabic') for k in('Yamaha AX350II, Arabic BASIC','DCV Yamaha AX350II, Arabic BASIC')})
         if plus:all_.update({'DCV MSX2+ MSX-DOS session, 3-0 like a Sanyo PHC-70FD':('3-0','3-1',64,'3-2','session',MSX2P)})
     if os.environ.get('DOSSYS'):
         all_.update(SHELL);h={hashlib.sha1(open(os.path.join(roms,x),'rb').read()).hexdigest() for x in os.listdir(roms)}

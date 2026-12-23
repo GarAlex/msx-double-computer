@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.1
+## Version 5.2
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -32,6 +32,14 @@ and V 0.3:
   keyboard, such as Logo and most games, need this. If the program is drawing at that
   moment, the picture can still be damaged.
 
+### Yamaha AX350II (Arabic)
+
+The first time BASIC starts there, the machine shows its own menu in SCREEN 7. That
+picture fills all 128 KB of video memory and used to destroy the other computer: its
+screen and font with `DC`, its RAM with `DCV`. Since 5.2 and V 0.4 the menu is skipped
+and BASIC starts directly. Without Double Computer the menu works as before. The
+built-in Arabic programs may use such modes too and are not safe with Double Computer.
+
 The palette is not saved. Both programs use two small system areas (FB03h, RS-232, and
 FFD9h) and refuse to start if a cartridge already uses them.
 
@@ -40,11 +48,13 @@ BASIC's `PLAY` overwrites the program, as it did with 1.x.
 
 Tested in openMSX 22.0 with the Philips NMS 8250 and Sony HB-F900 BIOS, under
 MSX-DOS 1, with RAM in slots 3-1, 3-2, 3-3 and 2 (not expanded), and from BASIC with
-RAM in 3-0 and 1-2 as well. Not yet tested with a Yamaha BIOS.
+RAM in 3-0 and 1-2 as well. Also with the ROMs of a Yamaha AX350II.
 
 On a real Sanyo PHC-70FD (64 KB of RAM), 5.0 starts and correctly refuses to install.
 On a real Yamaha AX350II, 5.0 worked only partly: Logo did not work, and the DOS screen
-was damaged after a swap. 5.1 has been tested in emulators only.
+was damaged after a swap. 5.1 worked better, but Logo's font was damaged after using BASIC
+on the other side: the Arabic menu, see above. 5.2 fixes that in openMSX with the ROMs of
+that machine; it has not been tested on the real one yet.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -55,7 +65,7 @@ Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
 its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 
-- Same keys as 5.1. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
+- Same keys as 5.2. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
   memory each), measured in openMSX.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
@@ -66,8 +76,8 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - `DC` has the same guard since 5.1: 7 and up, or 5 and up with `V`.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: 0.2 added the SCREEN guard and 0.3 the waiting swap; both are tested in openMSX
-only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+Status: 0.2 added the SCREEN guard and 0.3 the waiting swap, and 0.4 skips the
+Arabic menu; these are tested in openMSX only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -117,7 +127,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.1 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.2 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

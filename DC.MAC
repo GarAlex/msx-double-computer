@@ -1,6 +1,6 @@
 
 SLOT		EQU	8FH
-L_BUF		EQU	32
+L_BUF		EQU	64
 KEY_HOOK	EQU	0FDCCh
 SECOND		EQU	0FBEBh
 MODE		EQU	0FAFCh
@@ -76,7 +76,7 @@ MESS:
 	DB	' For SWAP : ',0Dh,0Ah
 	DB	'    press < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY : ',0Dh,0Ah
-	DB	'    press < SHIFT >< CTRL >',0Dh,0Ah
+	DB	'    press < SHIFT >< CTRL >',0Dh,0Ah,0Dh,0Ah
 	DB	'Please, don''t use NetShell !$'
 
 
@@ -133,6 +133,12 @@ AAAA:
 	LD	A,(0FFFFh)
 	CPL
 	PUSH	AF
+
+	LD	A,10101110B
+	LD	(-1),A
+	LD	A,0FFh
+	OUT	(0A8h),A
+
 	LD	A,(?COMPUTER)
 	OR	A
 	JR	Z,?X1
@@ -143,22 +149,72 @@ AAAA:
 	LD	(SP_POINT0),SP
 ?X2:
 
-	IN	A,(0FFh)
-	CP	0F8h
-	LD	BC,4FFh
-	LD	A,B
-	JR	Z,SWAP
-	XOR	A
-SWAP:
-	OUT	(C),A
+	LD	BC,4FCh
+	LD	DE,4
+
+ZLOOP:
+	OUT	(C),D
+	INC	C
+	INC	C
+	OUT	(C),E
 	DEC	C
-	INC	A
-	DJNZ	SWAP
+	DEC	C
+
+	INC	D
+	INC	E
+
+	LD	A,B
+	LD	(DATB),A
+	LD	A,C
+	LD	(DATC),A
+	LD	A,D
+	LD	(DATD),A
+	LD	A,E
+	LD	(DATE),A
+
+	LD	HL,0000h
+	LD	DE,8000h
+	LD	A,B
+	CP	4
+	LD	BC,4000h
+	JR	NZ,LLOOP
+	DEC	BC
+
+LLOOP:
+	LD	A,(HL)
+	LD	(DAT),A
+	LD	A,(DE)
+	LD	(HL),A
+	LD	A,(DAT)
+	LD	(DE),A
+	DEC	BC
+	INC	HL
+	INC	DE
+	LD	A,B
+	OR	C
+	JR	NZ,LLOOP
+
+	LD	A,(DATB)
+	LD	B,A
+	LD	A,(DATC)
+	LD	C,A
+	LD	A,(DATD)
+	LD	D,A
+	LD	A,(DATE)
+	LD	E,A
+
+	DJNZ	ZLOOP
+
+	LD	A,3
+	OUT	(C),A
+	INC	C
+	INC	C
+	LD	A,1
+	OUT	(C),A		
 
 	LD	A,(?COMPUTER)
 	XOR	1
 	LD	(?COMPUTER),A
-
 	OR	A
 	JR	Z,?R1
 
@@ -167,17 +223,12 @@ SWAP:
 ?R1:
 	LD	SP,(SP_POINT0)
 ?R2:
-
-	POP	AF
-	LD	(0FFFFh),A
-	POP	AF
-	OUT	(0A8h),A
 	CALL	PSGSWAP
 
 	CALL	RESCR
 L1:
 	LD	HL,0
-	LD	BC,512
+	LD	BC,256
 L2:
 	PUSH	BC
 	PUSH	HL
@@ -203,8 +254,13 @@ LR01:
 	CALL	Z,NEWA
 	DJNZ	LR01
 
-;	XOR	A
+;	XOR	A 		;for C Disk
 ;	LD	(0F246h),A
+
+	POP	AF
+	LD	(0FFFFh),A
+	POP	AF
+	OUT	(0A8h),A
 
 	POP	HL
 	POP	DE
@@ -301,8 +357,15 @@ MAKECOMP:
 	CPL
 	PUSH	AF
 
-	LD	(SP_POINT1),SP
+	LD	A,(?COMPUTER)
+	OR	A
+	JR	NZ,?XX1
 
+	LD	(SP_POINT1),SP	
+	JR	?XX2
+?XX1:
+	LD	(SP_POINT0),SP
+?XX2:
 	LD	A,10101110B
 	LD	(-1),A
 	LD	A,0FFh
@@ -343,7 +406,7 @@ LOOP:
 	OUT	(C),A		
 L01:
 	LD	HL,0
-	LD	BC,512
+	LD	BC,256
 L02:
 	PUSH	BC
 	PUSH	HL
@@ -370,21 +433,11 @@ L02:
 
 COPY:
 	EX	DE,HL
-;	LD	BC,100H
-;	CALL	ADDR
-;	LD	HL,BUF
-;	LD	BC,98H+256*L_BUF
-;	INIR
 	LD	BC,0
 	CALL	ADDR
 	LD	HL,BUF+L_BUF
 	LD	BC,98H+256*L_BUF
 	INIR
-;	LD	BC,40H
-;	CALL	ADDR
-;	LD	HL,BUF
-;	LD	BC,98H+256*L_BUF
-;	OTIR
 	LD	BC,140H
 	CALL	ADDR
 	LD	HL,BUF+L_BUF
@@ -410,6 +463,12 @@ SET0:
 ;
 PSGSAV:
 	DS	14,0
+;
+DAT:	DB	0
+DATB:	DB	0
+DATC:	DB	0
+DATD:	DB	0
+DATE:	DB	0
 ;
 ;
 SP_POINT0:

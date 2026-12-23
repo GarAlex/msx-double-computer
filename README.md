@@ -120,10 +120,10 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- `DCFILE`, a separate MSX-DOS program that saves the other, sleeping computer to a disk
-  file and loads it back, for `DC` and `DCV`:
-  - `DCFILE /SAVE NAME.DC`
-  - `DCFILE /LOAD NAME.DC`
+- Save and load a computer with hotkeys, as in 4.2, so the other computer does not have to
+  be in MSX-DOS. There is no room for this in the resident part yet.
+- Or a separate MSX-DOS program for the other, sleeping computer: `DCFILE /SAVE NAME.DC`
+  and `DCFILE /LOAD NAME.DC`
 - Test on a Turbo-R
 
 ## Files

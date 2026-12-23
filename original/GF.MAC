@@ -1,0 +1,102 @@
+
+H_TIMI	EQU	0FD9Fh
+SCREEN	EQU	0FCAFh
+
+	.z80
+
+
+	LD	HL,S
+	LD	DE,PROG
+	LD	BC,LEN
+	LDIR
+	DI
+	LD	A,0C3h
+	LD	(0FDCCh),A
+	LD	HL,PROG
+	LD	(0FDCDh),HL
+	RET
+
+S	EQU	$
+
+	.phase 0F975h
+
+PROG:
+	CP	60		;STOP
+	JR      Z,STOP
+	CP	62
+	RET	NZ
+
+	DI
+	PUSH	AF
+	PUSH	HL
+	PUSH	DE
+	PUSH	BC
+	LD	A,(0FFFFh)
+	PUSH	AF
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	(SP_POINT),SP
+	LD	A,4
+	OUT	(0FCh),A
+	LD	A,7
+	OUT	(0FDh),A
+	LD	HL,0C000h
+	LD	DE,04000h
+	LD	BC,04000h
+	LDIR
+	LD	A,5
+	OUT	(0FDh),A
+	INC	A
+	OUT	(0FEh),A
+	INC	A
+	OUT	(0FFh),A
+	LD	A,0
+	OUT	(0A8h),A
+	LD	A,0A6h
+	LD	(0FFFFh),A
+	JP	4022h
+
+
+;	DI
+;	LD	A,(SCREEN)
+;	INC	A
+;	CP	9
+;	JR	NZ,SCR1
+;	XOR	A
+;SCR1:
+;	RST	30h
+;	DB	0
+;	DW	05Fh
+;	RET
+
+STOP:
+	DI
+	PUSH	AF
+	LD	HL,H_TIMI
+	LD	A,0C9h
+	CP	(HL)
+	JR	NZ,STOP1
+	LD	A,(TIMI_DAT)
+	LD	(HL),A
+	POP	AF
+	RET
+STOP1:
+	LD	A,(HL)
+	LD	(TIMI_DAT),A
+	LD	A,0C9h
+	LD	(H_TIMI),A
+	POP	AF
+
+	RET
+
+TIMI_DAT:
+	DB	0C9h
+SP_POINT:
+	DW	0000h
+
+	.dephase
+
+LEN	EQU	$ - S + 1
+
+	END
+

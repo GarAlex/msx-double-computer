@@ -1,0 +1,311 @@
+
+
+
+L_BUF		EQU	32
+KEY_HOOK	EQU	0FDCCh
+SECOND		EQU	0FBEBh
+MODE		EQU	0FAFCh
+
+	.z80
+
+	DI
+	LD	A,(MODE)
+	CP	4
+	JR	Z,RD01
+	LD	DE,ERR
+	LD	C,9
+	JP	5
+
+RD01:
+	LD	A,0
+	LD	(MODE),A
+	LD	HL,S	
+	LD	DE,PROGRAM
+	LD	BC,LEN
+	LDIR
+	LD	A,0C3h
+	LD	(KEY_HOOK),A
+	LD	HL,PROGRAM
+	LD	(KEY_HOOK+1),HL
+
+	LD	A,(5Dh)
+	CP	'R'
+	RET	Z
+
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	(SP_POINT),SP
+
+	LD	BC,4FDh
+	LD	DE,4
+
+LOOP:
+	OUT	(C),D
+	INC	C
+	OUT	(C),E
+	DEC	C
+
+	INC	D
+	INC	E
+
+	PUSH	BC
+	PUSH	DE
+
+	LD	HL,4000h
+	LD	DE,8000h
+	LD	BC,4000h
+	LDIR
+
+	POP	DE
+	POP	BC
+
+	DJNZ	LOOP
+
+	LD	A,2
+	OUT	(C),A
+	INC	C
+	DEC	A
+	OUT	(C),A		
+
+RL1:
+	XOR	A
+	LD	E,0
+	CALL	SET0
+	LD	HL,4000H
+	LD	A,40H
+	LD	BC,098H
+RL2:	INIR
+	DEC	A
+	JR	NZ,RL2
+	LD	A,1
+	LD	E,40H
+	CALL	SET0
+	LD	HL,4000H
+	LD	A,40H
+	LD	BC,098H
+RL3:	OTIR
+	DEC	A
+	JR	NZ,RL3
+
+	EI
+
+	LD	DE,MESS
+	LD	C,9
+	CALL	5
+
+	POP	AF
+	POP	AF
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	RET
+
+SET0:	
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	XOR	A
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+
+ERR:
+	DB	'For MSX-2 only',0Dh,0Ah,'$'
+
+MESS:
+	DB	' Double computer v1.20',0Dh,0Ah
+	DB	'(C) 1989 by Ted Chary & ',0Dh,0Ah
+	DB	'    Garry Nosyrev.',0Dh,0Ah,0Dh,0Ah
+	DB	' For use : ',0Dh,0Ah
+	DB	'    press < GRAPH >< CTRL >',0Dh,0Ah,'$'
+	
+S	EQU	$
+
+	.phase	0F975h
+
+PROGRAM:
+	LD	B,A
+	CP	50
+        JR	Z,RET?
+	CP	49
+	JR	Z,SEL
+
+RESET:
+	XOR	A
+	JR	RET?
+RET?:
+	LD	(GRAPH),A
+	LD	A,B
+	RET
+
+GRAPH:	DB	0
+
+SEL:
+	LD	A,(GRAPH)
+	OR	A
+	LD	A,B
+	RET	Z
+	CALL	RESET
+
+	DI
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	(SP_POINT),SP	
+
+	IN	A,(0FFh)
+	CP	0F8h
+	LD	BC,4FFh
+	LD	A,B
+	JR	Z,SWAP
+	XOR	A
+SWAP:
+	OUT	(C),A
+	DEC	C
+	INC	A
+	DJNZ	SWAP
+
+	LD	SP,(SP_POINT)
+	POP	AF
+	LD	(0FFFFh),A
+	POP	AF
+	OUT	(0A8h),A
+
+	CALL	RESCR
+L1:
+	LD	HL,0
+	LD	BC,512
+L2:
+	PUSH	BC
+	PUSH	HL
+	CALL	VSWAP
+	POP	HL
+	LD	DE,L_BUF
+	ADD	HL,DE
+	POP	BC
+	DEC	BC
+	LD	A,B
+	OR	C
+	JR	NZ,L2
+
+	LD	HL,0F3DFh
+	LD	BC,24 * 256
+LR01:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	LD	A,C
+	CP	8
+	CALL	Z,NEWA
+	DJNZ	LR01
+
+	XOR	A
+	LD	(0F246h),A
+
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	EI
+
+	RET
+
+NEWA:
+	LD	HL,0FFE7h
+	RET
+
+RESCR:
+	LD	A,48
+	LD	C,1
+VDP:
+	OUT	(099h),A
+	LD	A,C
+	OR	80h
+	OUT	(099h),A
+	RET
+
+VSWAP:
+	EX	DE,HL
+	LD	BC,100H
+	CALL	ADDR
+	LD	HL,BUF
+	LD	BC,98H+256*L_BUF
+	INIR
+	LD	BC,0
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	INIR
+	LD	BC,40H
+	CALL	ADDR
+	LD	HL,BUF
+	LD	BC,98H+256*L_BUF
+	OTIR
+	LD	BC,140H
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	OTIR
+	RET
+
+ADDR:
+	LD	A,B
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,D
+	OR	C
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+
+SP_POINT:
+	DW	0000h
+
+BANKA:	DB	0
+BUF:	DS	2*L_BUF
+
+
+	.dephase
+
+LEN	EQU	$ - S + 1
+
+	END
+ 
+
+

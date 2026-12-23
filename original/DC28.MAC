@@ -1,0 +1,469 @@
+
+SLOT		EQU	8FH
+L_BUF		EQU	128
+KEY_HOOK	EQU	0FDCCh
+SECOND		EQU	0FBEBh
+MODE		EQU	0FAFCh
+DEST		EQU	07800H
+        	
+	.z80    	
+                        	
+	DI                      	
+	LD	A,10101110B             	
+	LD	(-1),A                          	
+	LD	A,(4000H)                               	
+	CP	'A'
+	JR	Z,?0
+	LD	DE,NERR
+PERR:
+	LD	A,0AAH
+	LD	(-1),A
+	LD	C,9
+	CALL	5
+	RST	0
+?0:
+	LD	DE,ERR
+	LD	A,(MODE)
+	CP	4
+	JR	NZ,PERR
+	LD	A,0
+	LD	(MODE),A
+ 	LD	A,0C9H
+	LD	(0FD9AH),A
+	LD	(0FF07H),A
+	LD	(0FF0CH),A
+	XOR	A
+	LD	(0FD06H),A
+	LD	HL,S	
+	LD	DE,PROGRAM
+	LD	BC,LEN
+	LDIR
+	LD	HL,KEY_HOOK
+	LD	DE,SAVHOOK
+	LD	BC,5
+	LDIR
+	LD	HL,ORGHOOK
+	LD	DE,KEY_HOOK
+	LD	BC,5
+	LDIR
+
+	CALL	MAKECOMP
+	LD	DE,MESS
+	LD	C,9
+	CALL	5
+
+	LD	A,0AAH
+	LD	(-1),A
+	RST	0
+
+ORGHOOK:
+	RST	30H
+	DB	8FH
+	DW	PROGRAM
+	RET
+
+NERR:
+	DB	'Sorry, your MSX is without NetShell block',13,10
+	DB	'Please use version 1.20$'
+
+ERR:
+	DB	'For MSX-2 only$'
+
+MESS:
+	DB	' Double computer     version 2.5',0Dh,0Ah
+	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
+	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
+	DB	' For SWAP : ',0Dh,0Ah
+	DB	'    press < GRAPH >< CTRL >',0Dh,0Ah
+	DB	' For COPY : ',0Dh,0Ah
+	DB	'    press < SHIFT >< CTRL >',0Dh,0Ah,0Dh,0Ah
+	DB	'Please, don''t use NetShell !$'
+
+
+S	EQU	$
+
+	.phase	DEST
+
+PROGRAM:
+	LD	B,A
+	CP	50
+        JR	Z,RET?
+	CP	49
+	JR	Z,SEL
+	CP	48
+	JR	Z,SEL2
+
+	XOR	A
+RET?:
+	LD	(GRAPH),A
+	LD	A,B
+SAVHOOK:
+	DS	5,0C9H
+
+GRAPH:	DB	0
+
+SEL2:
+	LD	A,(GRAPH)
+	OR	A
+	LD	A,B
+	JR	Z,SAVHOOK
+	XOR	A
+	LD	(GRAPH),A
+	LD	A,B
+	JP	MAKECOMP
+
+SEL:
+	LD	A,(GRAPH)
+	OR	A
+	LD	A,B
+	JR	Z,SAVHOOK
+	XOR	A
+	LD	(GRAPH),A
+	LD	A,B
+
+AAAA:
+	DI
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	A,10101110B
+	LD	(-1),A
+	LD	A,0FFh
+	OUT	(0A8h),A
+
+	LD	A,(?COMPUTER)
+	OR	A
+	JR	Z,?X1
+
+	LD	(SP_POINT1),SP	
+	JR	?X2
+?X1:
+	LD	(SP_POINT0),SP
+?X2:
+
+	LD	BC,4FCh
+	LD	DE,4
+
+ZLOOP:
+	OUT	(C),D
+	INC	C
+	INC	C
+	OUT	(C),E
+	DEC	C
+	DEC	C
+
+	INC	D
+	INC	E
+
+	EXX
+
+	LD	HL,0000h
+	LD	DE,8000h
+	LD	A,B
+	CP	4
+	LD	BC,4000h
+	JR	NZ,LLOOP
+	DEC	BC
+
+LLOOP:
+	LD	A,(HL)
+	EX	AF,AF'
+	LD	A,(DE)
+	LD	(HL),A
+	EX	AF,AF'
+	LD	(DE),A
+	DEC	BC
+	INC	HL
+	INC	DE
+	LD	A,B
+	OR	C
+	JR	NZ,LLOOP
+
+	EXX
+
+	DJNZ	ZLOOP
+
+	LD	A,3
+	OUT	(C),A
+	INC	C
+	INC	C
+	LD	A,1
+	OUT	(C),A		
+
+	LD	A,(?COMPUTER)
+	XOR	1
+	LD	(?COMPUTER),A
+	OR	A
+	JR	Z,?R1
+
+	LD	SP,(SP_POINT1)
+	JR	?R2
+?R1:
+	LD	SP,(SP_POINT0)
+?R2:
+	CALL	PSGSWAP
+
+	CALL	RESCR
+L1:
+	LD	HL,0
+	LD	BC,256
+L2:
+	PUSH	BC
+	PUSH	HL
+	CALL	VSWAP
+	POP	HL
+	LD	DE,L_BUF
+	ADD	HL,DE
+	POP	BC
+	DEC	BC
+	LD	A,B
+	OR	C
+	JR	NZ,L2
+
+	LD	HL,0F3DFh
+	LD	BC,24 * 256
+LR01:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	LD	A,C
+	CP	8
+	CALL	Z,NEWA
+	DJNZ	LR01
+
+;	XOR	A 		;for C Disk
+;	LD	(0F246h),A
+
+	POP	AF
+	LD	(0FFFFh),A
+	POP	AF
+	OUT	(0A8h),A
+
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	EI
+
+	RET
+
+NEWA:
+	LD	HL,0FFE7h
+	RET
+
+RESCR:
+	LD	A,48
+	LD	C,1
+VDP:
+	OUT	(099h),A
+	LD	A,C
+	OR	80h
+	OUT	(099h),A
+	RET
+
+VSWAP:
+	EX	DE,HL
+	LD	BC,100H
+	CALL	ADDR
+	LD	HL,BUF
+	LD	BC,98H+256*L_BUF
+	INIR
+	LD	BC,0
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	INIR
+	LD	BC,40H
+	CALL	ADDR
+	LD	HL,BUF
+	LD	BC,98H+256*L_BUF
+	OTIR
+	LD	BC,140H
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	OTIR
+	RET
+
+ADDR:
+	LD	A,B
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,D
+	OR	C
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+;
+PSGSWAP:
+	LD	HL,PSGSAV
+	LD	B,14
+SLOOP:
+	LD	A,B	
+	DEC	A
+	OUT	(0A0h),A			
+	IN	A,(0A2h)     ; LDIR PSG -> PSGNEW
+	LD	E,A
+	LD	A,(HL)
+        OUT	(0A1H),A
+	LD	(HL),E
+	INC	HL
+	DJNZ	SLOOP
+
+	RET
+
+MAKECOMP:
+	DI
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	A,(?COMPUTER)
+	OR	A
+	JR	NZ,?XX1
+
+	LD	(SP_POINT1),SP	
+	JR	?XX2
+?XX1:
+	LD	(SP_POINT0),SP
+?XX2:
+	LD	A,10101110B
+	LD	(-1),A
+	LD	A,0FFh
+	OUT	(0A8h),A
+
+	LD	BC,4FCh
+	LD	DE,4
+
+LOOP:
+	OUT	(C),D
+	INC	C
+	INC	C
+	OUT	(C),E
+	DEC	C
+	DEC	C
+
+	INC	D
+	INC	E
+
+	PUSH	BC
+	PUSH	DE
+
+	LD	HL,0000h
+	LD	DE,8000h
+	LD	BC,4000h
+	LDIR
+
+	POP	DE
+	POP	BC
+
+	DJNZ	LOOP
+
+	LD	A,3
+	OUT	(C),A
+	INC	C
+	INC	C
+	LD	A,1
+	OUT	(C),A		
+L01:
+	LD	HL,0
+	LD	BC,128
+L02:
+	PUSH	BC
+	PUSH	HL
+	CALL	COPY
+	POP	HL
+	LD	DE,L_BUF
+	ADD	HL,DE
+	POP	BC
+	DEC	BC
+	LD	A,B
+	OR	C
+	JR	NZ,L02
+
+	POP	AF
+	LD	(-1),A
+	POP	AF
+	OUT	(0A8h),A
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	RET
+
+COPY:
+	EX	DE,HL
+	LD	BC,0
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	INIR
+	LD	BC,140H
+	CALL	ADDR
+	LD	HL,BUF+L_BUF
+	LD	BC,98H+256*L_BUF
+	OTIR
+	RET
+
+SET0:	
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	XOR	A
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+;
+PSGSAV:
+	DS	14,0
+;
+;
+SP_POINT0:
+	DW	0000h
+SP_POINT1:
+	DW	0000h
+;
+BANKA:	DB	0
+BUF:	DS	2*L_BUF
+;
+?COMPUTER:
+	DB	0
+	.dephase
+
+LEN	EQU	$ - S + 1
+
+	END 
+

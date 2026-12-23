@@ -95,28 +95,22 @@ No license has been chosen yet.
 ## Versions
 
 `DC.MAC` evolves with one commit and one tag per version. The commits were made
-in 2026 from surviving source files, so the dates below are the original ones.
+in 2026 from the surviving source files.
 
-| Tag | Banner says | Copyright in banner | File date | Original file | Main change |
-|---|---|---|---|---|---|
-| v1.10 | v1.10 | 1989 | 1992-01-14 | GFI.MAC | Two computers, RAM swapped through the mapper |
-| v1.20 | v1.20 | 1989 | 1992-01-14 | DC.MAC | Swaps only 16 KB of VRAM, `R` option |
-| v2.5-dc21 | 2.5 | 1989, 1992 | 2028-05-02 (wrong) | DC21.MAC | Lives in the Yamaha network module, sound swap, copy hotkey |
-| v2.5-dc25 | 2.5 | 1989, 1992 | 1980-03-20 (wrong) | DC25.MAC | Swaps RAM by copying |
-| v2.5-dc27 | 2.5 | 1989, 1992 | 1980-03-20 (wrong) | DC27.MAC | Faster copy loop, 256-byte buffer |
-| v2.5-dc28 | 2.5 | 1989, 1992 | 1980-03-20 (wrong) | DC28.MAC | Uses alternate registers, 128-byte buffer |
-| v2.9 | 2.9 | 1989, 1992 | 1980-03-20 (wrong) | DC29.MAC | Single stack pointer, `R` option returns |
-| v2.95 | 2.9/5 | 1989, 1992 | 1980-11-20 (wrong) | DC295.MAC | Back to 64 KB of VRAM per computer |
-| v3.1 | 3.1 | 1989, 1992 | 1980-03-20 (wrong) | DC31.MAC | Auto copy, save and load state to a file |
-| v4.2 | 4.2/M | 1989, 1992 | 1992-04-07 | DC41.MAC | Moves to 3800h in the module, Load/Save hotkeys |
+| Tag | Banner says | Copyright in banner | Original file | Main change |
+|---|---|---|---|---|
+| v1.10 | v1.10 | 1989 | GFI.MAC | Two computers, RAM swapped through the mapper |
+| v1.20 | v1.20 | 1989 | DC.MAC | Swaps only 16 KB of VRAM, `R` option |
+| v2.5-dc21 | 2.5 | 1989, 1992 | DC21.MAC | Lives in the Yamaha network module, sound swap, copy hotkey |
+| v2.5-dc25 | 2.5 | 1989, 1992 | DC25.MAC | Swaps RAM by copying |
+| v2.5-dc27 | 2.5 | 1989, 1992 | DC27.MAC | Faster copy loop, 256-byte buffer |
+| v2.5-dc28 | 2.5 | 1989, 1992 | DC28.MAC | Uses alternate registers, 128-byte buffer |
+| v2.9 | 2.9 | 1989, 1992 | DC29.MAC | Single stack pointer, `R` option returns |
+| v2.95 | 2.9/5 | 1989, 1992 | DC295.MAC | Back to 64 KB of VRAM per computer |
+| v3.1 | 3.1 | 1989, 1992 | DC31.MAC | Auto copy, save and load state to a file |
+| v4.2 | 4.2/M | 1989, 1992 | DC41.MAC | Moves to 3800h in the module, Load/Save hotkeys |
 
-File dates show when a file was last saved or copied, not always when it was
-written: 1.10 and 1.20 are from 1989 by their banners. The wrong dates come from
-a computer whose clock was not set. Those versions are most likely from early
-1992, between 1.20's file date and 4.2.
-
-The compiled 1.10 in `original/COMS3` is dated 1988-08-06, but its banner says
-1989, so that date is doubtful too.
+By their banners, 1.10 and 1.20 are from 1989 and the later versions from 1992.
 
 Version 2.0 is missing: its only surviving source is damaged.
 

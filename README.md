@@ -24,10 +24,30 @@ BASIC's `PLAY` overwrites the program, as it did with 1.x.
 
 Tested in openMSX 22.0 with the Philips NMS 8250 and Sony HB-F900 BIOS, under
 MSX-DOS 1, with RAM in slots 3-1, 3-2, 3-3 and 2 (not expanded), and from BASIC with
-RAM in 3-0 and 1-2 as well. Not yet tested on a real machine, or with a Yamaha BIOS.
+RAM in 3-0 and 1-2 as well. Not yet tested with a Yamaha BIOS.
+
+On a real Sanyo PHC-70FD (64 KB of RAM), 5.0 starts and correctly refuses to install.
+Swapping has not been tested on a real machine yet.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
+
+## Double Computer V
+
+`DCV.MAC` is for MSX2 and MSX2+ machines with only 64 KB of RAM and 128 KB of video
+memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
+its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
+
+- Same keys as 5.0. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
+  memory each), measured in openMSX.
+- Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
+  pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
+  SCREEN 5 and 6 are not safe either.
+- BASIC on MSX2 refuses the modes that do not fit. BASIC on MSX2+ does not: there,
+  SCREEN 7 or 8 destroys the other computer. This applies to 5.0 on MSX2+ too.
+- Build it with `tools/build.py DCV.MAC build/DCV.COM`.
+
+Status: version 0.1, tested only in openMSX, with MSX2 and MSX2+ BIOS.
 
 ## Authors
 

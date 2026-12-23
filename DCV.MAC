@@ -1,0 +1,479 @@
+
+; Double Computer V - for machines with 64 KB of RAM and 128 KB of VRAM.
+; Idea by Ted Chary: keep the other computer in video memory.
+;
+; VRAM	00000h-07FFFh	screen of the running computer (32 KB)
+;	08000h-0FFFFh	screen of the other computer
+;	10000h-1FFFFh	RAM of the other computer, all 64 KB
+;
+; No memory mapper is needed. Programs that use more than 32 KB of VRAM
+; destroy the other computer. Made from version 5.0, see DC.MAC.
+
+KEY_HOOK	EQU	0FDCCh	;H.KEYC
+INT_HOOK	EQU	0FD9Ah	;H.KEYI
+MODE		EQU	0FAFCh	;bits 1-2: VRAM size
+EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
+DOSVER		EQU	0F313h	;0 = MSX-DOS 1
+RDSLT		EQU	000Ch
+RG0SAV		EQU	0F3DFh
+RG8SAV		EQU	0FFE7h
+SSLOT		EQU	0FFFFh
+DEST		EQU	0F975h
+LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
+BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
+L_BUF		EQU	32
+STACK		EQU	BUF+2*L_BUF+16
+PSGSAV		EQU	STACK
+SP_POINT	EQU	PSGSAV+14
+BANKA		EQU	SP_POINT+2
+MAXC		EQU	1800	;auto copy period in interrupts
+
+	.z80
+
+	LD	A,(KEY_HOOK)
+	CP	0C3h
+	JR	NZ,NEW
+	LD	HL,(KEY_HOOK+1)
+	LD	DE,PROGRAM
+	OR	A
+	SBC	HL,DE
+	LD	DE,E_TWICE
+	JP	Z,FAIL
+NEW:
+	LD	A,(DOSVER)
+	OR	A
+	LD	DE,E_DOS2
+	JP	NZ,FAIL
+
+	LD	A,(EXPTBL)	;ROM version: 0 = MSX1
+	LD	HL,002Dh
+	CALL	RDSLT
+	EI
+	OR	A
+	LD	DE,E_MSX2
+	JP	Z,FAIL
+	LD	A,(MODE)
+	AND	6
+	CP	4
+	LD	DE,E_VRAM
+	JP	NZ,FAIL
+
+	CALL	OPTIONS
+
+; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
+; they must all be in that slot.
+	DI
+	IN	A,(0A8h)
+	LD	B,A
+	CALL	SPREAD
+	LD	(V_PRIM),A
+	CP	B
+	LD	DE,E_RAM
+	JP	NZ,FAIL
+	AND	3
+	LD	C,A
+	LD	B,0
+	LD	HL,EXPTBL
+	ADD	HL,BC
+	LD	A,(HL)
+	AND	80h
+	LD	(V_EXP),A
+	JR	Z,MAPPER
+	LD	A,(SSLOT)
+	CPL
+	LD	B,A
+	CALL	SPREAD
+	LD	(V_SEC),A
+	CP	B
+	LD	DE,E_RAM
+	JP	NZ,FAIL
+MAPPER:
+
+; Install
+	LD	HL,S
+	LD	DE,PROGRAM
+	LD	BC,LEN
+	LDIR
+	LD	A,(V_PRIM)
+	LD	(P_PRIM),A
+	LD	A,(V_SEC)
+	LD	(P_SEC),A
+	LD	A,(V_BANK)
+	LD	(P_BANK),A
+	LD	A,(V_EXP)
+	OR	A
+	JR	NZ,EXPANDED
+	LD	HL,0		;not expanded: FFFFh is plain RAM,
+	LD	(P_SW1),HL	; so remove the writes to it
+	LD	(P_SW1+1),HL
+	LD	(P_SW2),HL
+	LD	(P_SW2+1),HL
+EXPANDED:
+	LD	HL,KEY_HOOK
+	LD	DE,OLDKEY
+	LD	BC,5
+	LDIR
+	LD	HL,INT_HOOK
+	LD	DE,OLDINT
+	LD	BC,5
+	LDIR
+	LD	A,0C3h
+	LD	(KEY_HOOK),A
+	LD	(INT_HOOK),A
+	LD	HL,PROGRAM
+	LD	(KEY_HOOK+1),HL
+	LD	HL,TICK
+	LD	(INT_HOOK+1),HL
+	LD	A,(V_BANK)	;tell programs how much VRAM they have
+	OR	A
+	JR	Z,SETM
+	LD	A,2
+SETM:
+	LD	B,A
+	LD	A,(MODE)
+	AND	11111001b
+	OR	B
+	LD	(MODE),A
+
+	CALL	COPY		;computer 2 starts from here too
+	EI
+	LD	DE,MESS
+	JR	PRINT
+
+FAIL:
+	EI
+PRINT:
+	LD	C,9
+	CALL	5
+	JP	0
+
+; Copy bits 6-7 of A to every page of the slot register value
+SPREAD:
+	AND	0C0h
+	LD	C,A
+	RRCA
+	RRCA
+	OR	C
+	LD	C,A
+	RRCA
+	RRCA
+	RRCA
+	RRCA
+	OR	C
+	RET
+
+; V = 16 KB of VRAM each, faster
+OPTIONS:
+	LD	HL,80h
+	LD	B,(HL)
+	INC	B
+OP1:
+	DEC	B
+	RET	Z
+	INC	HL
+	LD	A,(HL)
+	AND	0DFh
+	CP	'V'
+	JR	NZ,OP1
+	XOR	A
+	LD	(V_BANK),A
+	JR	OP1
+
+V_PRIM:	DB	0
+V_SEC:	DB	0
+V_EXP:	DB	0
+V_BANK:	DB	1
+
+E_TWICE:
+	DB	'Double computer is already installed',0Dh,0Ah,'$'
+E_DOS2:
+	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
+E_MSX2:
+	DB	'For MSX-2 only',0Dh,0Ah,'$'
+E_VRAM:
+	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
+E_RAM:
+	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
+MESS:
+	DB	' Double computer V   version 0.1',0Dh,0Ah
+	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
+	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
+	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
+	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
+	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+
+S	EQU	$
+
+	.phase	DEST
+
+PROGRAM:
+	LD	B,A
+	CP	50		;GRAPH
+	JR	Z,SETG
+	LD	A,(GRAPH)
+	OR	A
+	JR	Z,PASS
+	XOR	A
+	LD	(GRAPH),A
+	LD	A,B
+	CP	49		;CTRL, carry is clear
+	JR	Z,ENTRY
+	CP	48		;SHIFT
+	JR	Z,COPY
+	CP	53		;F1
+	JR	NZ,OLDKEY
+	LD	A,(AUTO)
+	CPL
+	LD	(AUTO),A
+	LD	B,49		;hide F1 from the program, it would type its text
+	JR	PASS
+SETG:
+	LD	(GRAPH),A
+PASS:
+	LD	A,B
+OLDKEY:
+	DS	5,0C9h
+
+COPY:
+	SCF
+; Carry: 0 = swap, 1 = copy this computer to the other one.
+; Both computers stop and go on with the same stack frame. The BIOS calls
+; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
+ENTRY:
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+	LD	A,I		;P/V = interrupts on, carry is kept
+	DI
+	PUSH	AF
+	SBC	A,A
+	LD	D,A		;D = mode
+
+	LD	HL,PSGSAV
+	LD	B,14
+PSG1:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	IN	A,(0A2h)
+	LD	(HL),A
+	INC	HL
+	DJNZ	PSG1
+
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(SSLOT)
+	CPL
+	PUSH	AF
+	LD	(SP_POINT),SP
+	LD	SP,STACK
+
+	LD	A,0
+P_SEC	EQU	$-1
+P_SW1:
+	LD	(SSLOT),A
+	LD	A,0
+P_PRIM	EQU	$-1
+	OUT	(0A8h),A
+
+	XOR	A		;screen off
+	LD	C,1
+	CALL	VDP
+
+; Page 3 is exchanged too, while this runs. That is safe: the code is the same
+; in both computers, and BUF and STACK hold nothing when they are overwritten.
+	LD	A,D
+	EXX
+	LD	D,A		;D' = mode
+	EXX
+	LD	HL,0
+RLOOP:
+	LD	D,H
+	LD	E,L
+	CALL	MODEQ
+	JR	NZ,RSAVE
+	LD	C,A		;0 = read
+	CALL	RADDR
+	LD	HL,BUF
+	INIR
+	LD	H,D
+	LD	L,E
+RSAVE:
+	LD	C,40h
+	CALL	RADDR
+	OTIR
+	CALL	MODEQ
+	JR	NZ,RCOPY
+	LD	HL,BUF
+	LD	BC,L_BUF-1
+	LDIR
+	LD	A,D		;never write to FFFFh, the slot register
+	AND	E
+	INC	A
+	JR	Z,RDONE
+	LDI
+	EX	DE,HL
+	JR	RLOOP
+RCOPY:
+	LD	A,H
+	OR	L
+	JR	NZ,RLOOP
+	LD	DE,AUTO		;auto copy stays with this computer only
+	LD	C,40h
+	CALL	RADDR
+	XOR	A
+	OUT	(98h),A
+RDONE:
+	LD	SP,(SP_POINT)
+	POP	AF
+P_SW2:
+	LD	(SSLOT),A
+	POP	AF
+	OUT	(0A8h),A
+	LD	DE,0
+	LD	A,1
+P_BANK	EQU	$-1
+VBANK:
+	LD	(BANKA),A
+VLOOP:
+	LD	BC,0
+	LD	HL,BUF
+	CALL	VREAD
+	CALL	MODEQ
+	JR	NZ,VCOPY
+	LD	BC,200h
+	CALL	VREAD		;HL = BUF+L_BUF
+	LD	BC,40h
+	LD	HL,BUF+L_BUF
+	CALL	VWRITE
+VCOPY:
+	LD	BC,240h
+	LD	HL,BUF
+	CALL	VWRITE
+	LD	HL,L_BUF
+	ADD	HL,DE
+	EX	DE,HL
+	BIT	6,D
+	JR	Z,VLOOP
+	LD	D,E
+	LD	A,(BANKA)
+	DEC	A
+	JP	P,VBANK
+
+	LD	HL,RG0SAV
+	LD	BC,24*256
+REGS:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	LD	A,C
+	CP	8
+	JR	NZ,REGS1
+	LD	HL,RG8SAV
+REGS1:
+	DJNZ	REGS
+
+	LD	HL,PSGSAV
+	LD	B,14
+PSG2:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	LD	A,(HL)
+	OUT	(0A1h),A
+	INC	HL
+	DJNZ	PSG2
+
+	POP	AF
+	JP	PO,NOINT
+	EI
+NOINT:
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+	RET
+
+VREAD:
+	CALL	ADDR
+	INIR
+	RET
+VWRITE:
+	CALL	ADDR
+	OTIR
+	RET
+
+; VRAM address of the saved copy of RAM address DE, C = 40h to write
+RADDR:
+	LD	A,D
+	RLCA
+	RLCA
+	AND	3
+	ADD	A,4
+	JR	SETAD
+
+; VRAM address: DE + 16 KB * (BANKA + B), C = 40h to write
+ADDR:
+	LD	A,(BANKA)
+	ADD	A,B
+SETAD:
+	OUT	(99h),A
+	LD	A,8Eh
+	OUT	(99h),A
+	LD	A,E
+	OUT	(99h),A
+	LD	A,D
+	AND	3Fh
+	OR	C
+	OUT	(99h),A
+	LD	BC,98h+256*L_BUF
+	RET
+
+MODEQ:
+	EXX
+	LD	A,D
+	EXX
+	OR	A
+	RET
+
+VDP:
+	OUT	(99h),A
+	LD	A,C
+	OR	80h
+	OUT	(99h),A
+	RET
+
+TICK:
+	LD	A,(AUTO)
+	OR	A
+	JR	Z,OLDINT
+	LD	HL,(COUNT)
+	DEC	HL
+	LD	A,H
+	OR	L
+	JR	NZ,TICK1
+	CALL	COPY
+	LD	HL,MAXC
+TICK1:
+	LD	(COUNT),HL
+OLDINT:
+	DS	5,0C9h
+
+VARS:
+GRAPH:	DB	0
+AUTO:	DB	0
+COUNT:	DW	MAXC
+PEND	EQU	$
+TOP	EQU	$
+
+	.dephase
+
+LEN	EQU	PEND-DEST
+
+	IF	TOP GT LIMIT
+	.ERROR TOO LONG
+	ENDIF
+
+	END

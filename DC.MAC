@@ -1,0 +1,335 @@
+
+L_BUF		EQU	32	;размер буфера для обмена видеопамяти
+KEY_HOOK	EQU	0FDCCh	;адрес hook обработки клавиатуры
+MODE		EQU	0FAFCh	;системная переменная содержащая
+				;число, по которому можно
+				;определить размер видеопамяти
+	.z80
+
+	DI
+	LD	A,(MODE)	;это MSX2 ?
+	CP	4
+	JR	Z,RD01
+	LD	DE,ERR		;если нет, то ошибка.
+	LD	C,9
+	JP	5
+
+RD01:
+	LD	A,2		;теперь MODE указывает на то,
+	LD	(MODE),A	;что в машине только 64 kB
+	LD	HL,S		;       видеопамяти
+	LD	DE,PROGRAM	; копирование программы
+	LD	BC,LEN          ;  на место исполнения
+	LDIR
+	LD	BC,5		; установка перехвата
+	LD	HL,KEY_HOOK	;программы обработки 
+	LD	DE,OLD_HOOK	; клавиатуры
+	LDIR
+	LD	A,0C3h
+	LD	(KEY_HOOK),A
+	LD	HL,PROGRAM
+	LD	(KEY_HOOK+1),HL
+
+	PUSH	AF		; запоминание рабочих
+	PUSH	BC		;  регистров
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)	; запоминание состояния
+	PUSH	AF		;  памяти
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	(SP_POINT),SP	; запоминание указателя
+				;    стека
+	LD	BC,4FDh
+	LD	DE,4   		; дублирование RAM
+
+LOOP:
+	OUT	(C),D
+	INC	C
+	OUT	(C),E
+	DEC	C
+
+	INC	D
+	INC	E
+
+	PUSH	BC
+	PUSH	DE
+
+	LD	HL,4000h
+	LD	DE,8000h
+	LD	BC,4000h
+	LDIR
+
+	POP	DE
+	POP	BC
+
+	DJNZ	LOOP
+
+	LD	A,2
+	OUT	(C),A
+	INC	C
+	DEC	A
+	OUT	(C),A		
+
+	LD	A,4
+RL1:				; дублирование VRAM
+	PUSH	AF
+	LD	E,0		; Установить на чтение
+	CALL	SET0		; банку VRAM по номеру в A
+	LD	HL,4000H	; Где сохранить информацию
+	LD	A,40H		; Сколько блоков по 256 байт
+	LD	BC,098H		; Порт для чтения и длина блока ( 256 )
+RL2:	INIR
+	DEC	A		; Цикл чтения
+	JR	NZ,RL2
+	POP	AF
+	PUSH	AF
+	ADD	A,4
+	LD	E,40H		; Установить на запись
+	CALL	SET0		; банку VRAM по номеру в A
+	LD	HL,4000H	; Где брать информацию
+	LD	A,40H		; Сколько блоков по 256 байт
+	LD	BC,098H		; Порт для чтения и длина блока ( 256 )
+RL3:	OTIR
+	DEC	A		; Цикл записи
+	JR	NZ,RL3
+	POP	AF
+	DEC	A		; Операция повторяется для банок #0-#3
+	JR	NZ,RL1
+
+	EI
+
+	LD	DE,MESS		; вывод названия программы
+	LD	C,9		; и имен авторов
+	CALL	5
+
+	POP     AF		; переход стека в
+	POP     AF		; исходное состояние
+	POP	AF
+	POP	BC
+	POP	DE
+	POP	HL
+
+	RET			; возвращение в систему
+
+SET0:	
+	DEC	A
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	XOR	A
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+
+ERR:
+	DB	'For MSX-2 only',0Dh,0Ah,'$'
+
+MESS:
+	DB	' Double computer v1.10',0Dh,0Ah
+	DB	'(C) 1989 by Ted Chary & ',0Dh,0Ah
+	DB	'    Garry Nosyrev.',0Dh,0Ah,0Dh,0Ah
+	DB	' For use : ',0Dh,0Ah
+	DB	'    press < GRAPH >< CTRL >',0Dh,0Ah,'$'
+	
+S	EQU	$
+
+	.phase	0F975h		;собственно прграмма
+
+PROGRAM:			; нажат GRAPH ?
+	LD	B,A		; если да, то запомнить это
+	CP	50
+        JR	Z,RET?
+	CP	49		; нажат CTRL ?
+	JR	Z,SEL		; если да, то перейти на SEL
+				; иначе :
+
+RESET:				; забыть, 
+	XOR	A		; был раньше нажат GRAPH
+RET?:
+	LD	(GRAPH),A
+	LD	A,B
+OLD_HOOK:			; место для старого
+	RET			; перехвата обработки
+	RET			; кливиатуры, если
+	RET			; он был, иначе
+	RET			;  просто возврат
+	RET
+
+GRAPH:	DB	0		; место для переменной
+				;  GRAPH, ( если =0, то
+				;  GRAPH не был нажат,
+				;  иначе был.
+
+
+SEL:				; нажат CTRL.
+	LD	A,(GRAPH)	; проверка, был ли
+	OR	A		; раньше нажат GRAPH.
+	LD	A,B		; вернуться, если нет 
+	RET	Z		; иначе забыть о GRAPH
+	CALL	RESET		; и начать главную
+				; функцию GFI
+
+	DI			; запомнить рабочие регистры
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+
+	IN	A,(0A8h)	; запомнить состояние памяти
+	PUSH	AF		;  ( распределени слотов )
+	LD	A,(0FFFFh)
+	CPL
+	PUSH	AF
+
+	LD	(SP_POINT),SP	; запомнить указатель стека
+
+	IN	A,(0FFh)	; обмен страниц памяти
+	CP	0F8h
+	LD	BC,4FFh
+	LD	A,B
+	JR	Z,SWAP
+	XOR	A
+SWAP:
+	OUT	(C),A
+	DEC	C
+	INC	A
+	DJNZ	SWAP
+
+	LD	SP,(SP_POINT)	; вспомнить указатель стека,
+	POP	AF		; состояние памяти
+	LD	(0FFFFh),A	;  ( эта информация была
+	POP	AF		; записана в другой 
+	OUT	(0A8h),A	;  "части машины"
+
+	CALL	RESCR		; "выключить" экран
+
+       	; обмен страниц видеопамяти
+
+	LD	A,4		; Инициализация счетчика банок
+	LD	(BANKA),A
+L1:
+	LD	HL,0		; Инициализация текущего адреса
+	LD	BC,512		; Обменивается 512 блоков по 32 байта
+L2:
+	PUSH	BC
+	PUSH	HL
+	CALL	VSWAP		; Обмен одного блока
+	POP	HL
+	LD	DE,L_BUF
+	ADD	HL,DE		; Увеличение текущего адреса
+	POP	BC
+	DEC	BC		; Проверка на конец обмена
+	LD	A,B		; одной банки
+	OR	C
+	JR	NZ,L2
+
+	LD	A,(BANKA)	; Обмен происходит
+	DEC	A		; для банок #3-#0
+	LD	(BANKA),A
+	JR	NZ,L1
+
+ ; Восстановление регистров VDP
+
+	LD	HL,0F3DFh	; Адрес первых 8 регистров
+	LD	BC,24 * 256	; Всего 24 регистра, C - номер по порядку
+LR01:
+	LD	A,(HL)
+	CALL	VDP		; Запись в текущий регистр
+	INC	HL		; Увеличить адрес
+	INC	C		; Увеличить номер по порядку
+	LD	A,C
+	CP	8		; После 8 регистра надо сменить
+	CALL	Z,NEWA		; адрес памяти
+	DJNZ	LR01
+
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+
+	EI
+
+	RET
+
+NEWA:
+	LD	HL,0FFE7h	; Адрес регистров VDP после 8 по счету
+	RET
+
+RESCR:			; подпрограмма "выключения" экрана
+	LD	A,48
+	LD	C,1
+VDP:			; запись в регистр VDP
+	OUT	(099h),A
+	LD	A,C
+	OR	80h
+	OUT	(099h),A
+	RET
+
+VSWAP: 				; Обмен блоков VRAM
+	EX	DE,HL
+	LD	BC,400H			; Признак чтения #0, смещение 4 банки
+	CALL	ADDR
+	LD	HL,BUF			; Читать в 1 буфер
+	LD	BC,98H+256*L_BUF	; Одну запись из 98 порта
+	INIR
+	LD	BC,0			; Признак чтения #0, без смещения
+	CALL	ADDR
+	LD	HL,BUF+L_BUF   		; Читать в 2 буфер
+	LD	BC,98H+256*L_BUF	; Одну запись из 98 порта
+	INIR
+	LD	BC,40H			; Признак записи #40, без смещения
+	CALL	ADDR
+	LD	HL,BUF   		; Записывать 1 буфер
+	LD	BC,98H+256*L_BUF	; Одну запись в 98 порт
+	OTIR
+	LD	BC,440H			; Признак записи #40, смещение 4 банки
+	CALL	ADDR
+	LD	HL,BUF+L_BUF   		; Записывать 2 буфер
+	LD	BC,98H+256*L_BUF	; Одну запись в 98 порт
+	OTIR
+	RET
+
+ADDR:				; Установка адреса VRAM
+	LD	A,(BANKA)	; по номеру банки BANKA
+	ADD	A,B		; по смещению в B ( кол-во банок )
+	DEC	A
+	OUT	(99H),A
+	LD	A,8EH
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,E		; Адрес берется из DE
+	NOP
+	NOP
+	OUT	(99H),A
+	LD	A,D
+	OR	C		; регулирование чтение/запись
+	NOP
+	NOP
+	OUT	(99H),A
+	RET
+
+SP_POINT:
+	DW	0000h
+
+BANKA:	DB	0		; Номер банки
+BUF:	DS	2*L_BUF		; Буфер обмена
+
+
+	.dephase
+
+LEN	EQU	$ - S + 1
+
+	END
+

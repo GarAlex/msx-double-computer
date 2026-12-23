@@ -7,10 +7,14 @@
 ;	10000h-1FFFFh	RAM of the other computer, all 64 KB
 ;
 ; No memory mapper is needed. Programs that use more than 32 KB of VRAM
-; destroy the other computer. Made from version 5.0, see DC.MAC.
+; destroy the other computer. BASIC on MSX2+ does not check the VRAM size, so
+; the SCREEN statement is guarded here. Made from version 5.0, see DC.MAC.
 
 KEY_HOOK	EQU	0FDCCh	;H.KEYC
 INT_HOOK	EQU	0FD9Ah	;H.KEYI
+SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
+GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
+FCERR		EQU	475Ah	;BASIC: Illegal function call
 MODE		EQU	0FAFCh	;bits 1-2: VRAM size
 EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
 DOSVER		EQU	0F313h	;0 = MSX-DOS 1
@@ -25,7 +29,6 @@ L_BUF		EQU	32
 STACK		EQU	BUF+2*L_BUF+16
 PSGSAV		EQU	STACK
 SP_POINT	EQU	PSGSAV+14
-BANKA		EQU	SP_POINT+2
 MAXC		EQU	1800	;auto copy period in interrupts
 
 	.z80
@@ -99,7 +102,13 @@ MAPPER:
 	LD	A,(V_SEC)
 	LD	(P_SEC),A
 	LD	A,(V_BANK)
-	LD	(P_BANK),A
+	OR	A
+	JR	NZ,BIG
+	LD	A,40h		;V: 16 KB, SCREEN 0-4
+	LD	(P_SIZE),A
+	LD	A,5
+	LD	(P_MODE),A
+BIG:
 	LD	A,(V_EXP)
 	OR	A
 	JR	NZ,EXPANDED
@@ -117,13 +126,20 @@ EXPANDED:
 	LD	DE,OLDINT
 	LD	BC,5
 	LDIR
+	LD	HL,SCR_HOOK
+	LD	DE,OLDSCR
+	LD	BC,5
+	LDIR
 	LD	A,0C3h
 	LD	(KEY_HOOK),A
+	LD	(SCR_HOOK),A
 	LD	(INT_HOOK),A
 	LD	HL,PROGRAM
 	LD	(KEY_HOOK+1),HL
 	LD	HL,TICK
 	LD	(INT_HOOK+1),HL
+	LD	HL,GUARD
+	LD	(SCR_HOOK+1),HL
 	LD	A,(V_BANK)	;tell programs how much VRAM they have
 	OR	A
 	JR	Z,SETM
@@ -195,7 +211,7 @@ E_VRAM:
 E_RAM:
 	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.1',0Dh,0Ah
+	DB	' Double computer V   version 0.2',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
@@ -248,18 +264,18 @@ ENTRY:
 	DI
 	PUSH	AF
 	SBC	A,A
-	LD	D,A		;D = mode
+	EXX
+	LD	D,A		;D' = mode, the BIOS has saved this register
+	EXX
 
 	LD	HL,PSGSAV
-	LD	B,14
+	LD	BC,0EA2h
 PSG1:
 	LD	A,B
 	DEC	A
 	OUT	(0A0h),A
-	IN	A,(0A2h)
-	LD	(HL),A
-	INC	HL
-	DJNZ	PSG1
+	INI
+	JR	NZ,PSG1
 
 	IN	A,(0A8h)
 	PUSH	AF
@@ -283,26 +299,17 @@ P_PRIM	EQU	$-1
 
 ; Page 3 is exchanged too, while this runs. That is safe: the code is the same
 ; in both computers, and BUF and STACK hold nothing when they are overwritten.
-	LD	A,D
-	EXX
-	LD	D,A		;D' = mode
-	EXX
-	LD	HL,0
+	LD	DE,0
 RLOOP:
-	LD	D,H
-	LD	E,L
 	CALL	MODEQ
 	JR	NZ,RSAVE
-	LD	C,A		;0 = read
-	CALL	RADDR
+	LD	BC,400h
 	LD	HL,BUF
-	INIR
+	CALL	VREAD
+RSAVE:
 	LD	H,D
 	LD	L,E
-RSAVE:
-	LD	C,40h
-	CALL	RADDR
-	OTIR
+	CALL	RWRITE
 	CALL	MODEQ
 	JR	NZ,RCOPY
 	LD	HL,BUF
@@ -313,15 +320,15 @@ RSAVE:
 	INC	A
 	JR	Z,RDONE
 	LDI
-	EX	DE,HL
 	JR	RLOOP
 RCOPY:
-	LD	A,H
-	OR	L
+	EX	DE,HL
+	LD	A,D
+	OR	E
 	JR	NZ,RLOOP
 	LD	DE,AUTO		;auto copy stays with this computer only
-	LD	C,40h
-	CALL	RADDR
+	LD	BC,440h
+	CALL	ADDR
 	XOR	A
 	OUT	(98h),A
 RDONE:
@@ -332,10 +339,6 @@ P_SW2:
 	POP	AF
 	OUT	(0A8h),A
 	LD	DE,0
-	LD	A,1
-P_BANK	EQU	$-1
-VBANK:
-	LD	(BANKA),A
 VLOOP:
 	LD	BC,0
 	LD	HL,BUF
@@ -354,12 +357,10 @@ VCOPY:
 	LD	HL,L_BUF
 	ADD	HL,DE
 	EX	DE,HL
-	BIT	6,D
-	JR	Z,VLOOP
-	LD	D,E
-	LD	A,(BANKA)
-	DEC	A
-	JP	P,VBANK
+	LD	A,D
+	CP	80h		;32 KB
+P_SIZE	EQU	$-1
+	JR	NZ,VLOOP
 
 	LD	HL,RG0SAV
 	LD	BC,24*256
@@ -376,15 +377,13 @@ REGS1:
 	DJNZ	REGS
 
 	LD	HL,PSGSAV
-	LD	B,14
+	LD	BC,0EA1h
 PSG2:
 	LD	A,B
 	DEC	A
 	OUT	(0A0h),A
-	LD	A,(HL)
-	OUT	(0A1h),A
-	INC	HL
-	DJNZ	PSG2
+	OUTI
+	JR	NZ,PSG2
 
 	POP	AF
 	JP	PO,NOINT
@@ -400,25 +399,21 @@ VREAD:
 	CALL	ADDR
 	INIR
 	RET
+RWRITE:
+	LD	BC,440h
 VWRITE:
 	CALL	ADDR
 	OTIR
 	RET
 
-; VRAM address of the saved copy of RAM address DE, C = 40h to write
-RADDR:
+; VRAM address: DE + 16 KB * B, C = 40h to write
+; B = 0: running screen, 2: other screen, 4: other RAM
+ADDR:
 	LD	A,D
 	RLCA
 	RLCA
 	AND	3
-	ADD	A,4
-	JR	SETAD
-
-; VRAM address: DE + 16 KB * (BANKA + B), C = 40h to write
-ADDR:
-	LD	A,(BANKA)
 	ADD	A,B
-SETAD:
 	OUT	(99h),A
 	LD	A,8Eh
 	OUT	(99h),A
@@ -444,6 +439,22 @@ VDP:
 	OR	80h
 	OUT	(99h),A
 	RET
+
+; SCREEN statement: refuse modes that need more VRAM than one computer has
+GUARD:
+	PUSH	HL
+	PUSH	AF
+	CP	','		;SCREEN ,n
+	JR	Z,GOOD
+	CALL	GETBYT
+	CP	7
+P_MODE	EQU	$-1
+	JP	NC,FCERR
+GOOD:
+	POP	AF
+	POP	HL
+OLDSCR:
+	DS	5,0C9h
 
 TICK:
 	LD	A,(AUTO)

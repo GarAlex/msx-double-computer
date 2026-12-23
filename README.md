@@ -44,11 +44,13 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
   SCREEN 5 and 6 are not safe either.
-- BASIC on MSX2 refuses the modes that do not fit. BASIC on MSX2+ does not: there,
-  SCREEN 7 or 8 destroys the other computer. This applies to 5.0 on MSX2+ too.
+- BASIC's SCREEN statement refuses the modes that do not fit: 7 and up, or 5 and up with
+  `V`. BASIC on MSX2+ does not check this itself. Machine-code programs that set the
+  mode, and SET PAGE in SCREEN 5 and 6, are not checked.
+- 5.0 has no such guard: on MSX2+, SCREEN 7 or 8 there overwrites the other computer.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: version 0.1. Works on a real Sanyo PHC-70FD without a memory expansion (December
+Status: version 0.2 adds the SCREEN guard, tested in openMSX only. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 

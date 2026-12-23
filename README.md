@@ -6,7 +6,7 @@ A resident MSX-DOS program that turns one MSX2 with 128 KB of mapped RAM and
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
-## Version 5.4
+## Version 5.5
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 
@@ -17,6 +17,8 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
   mapper pages 0-3
 - swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
 - retrieve: GRAPH then F2, new in 5.4 and V 0.6, see "Save slot"
+- save to disk: GRAPH then F3; load: GRAPH then F4, new in 5.5 (`DC` only), see "Save
+  and load on disk"
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
@@ -30,12 +32,50 @@ before the hard part, retrieve after a mistake. Most games never wait for a key 
 BIOS, so press the keys twice there. Retrieve replaces this computer with whatever is in
 the other one.
 
+### Save and load on disk
+
+Version 5.5, `DC` only. Give a file name at the start, or later to change it:
+
+    DC GAME.DC
+    DC R GAME.DC
+
+| Keys | What happens |
+|---|---|
+| GRAPH then F3 | saves the other, sleeping computer to the file |
+| GRAPH then F4 | loads the file into the other, sleeping computer |
+
+This computer is not changed by either, so to save a game: GRAPH, SHIFT copies it to the
+other computer, GRAPH, F3 saves that. Another day: start DC with the same file name, GRAPH,
+F4 loads it, GRAPH, F2 or GRAPH, CTRL brings you back into the game. In a program that
+never waits for a key, press each pair twice.
+
+- The file is 128 KB: 64 KB of RAM and 64 KB of video memory. If it does not exist, DC
+  makes it and saves the other computer to it at once.
+- As in 4.2, sectors are written directly with the disk ROM, so it works while a program
+  runs that knows nothing about DOS. The file must therefore be in one piece; DC checks
+  that and asks for another disk if it is not. The disk ROM's own work area in memory must
+  be intact. Do not press the keys twice while the program itself is using the disk.
+- Before anything is read or written, DC looks for its mark in the right sector. With
+  another disk in the drive, or none, nothing happens.
+- The screen is black while the disk works: 8 seconds for a save on a Yamaha AX350II in
+  openMSX, 16 with a Philips disk ROM. On an error, such as a write-protected disk, it
+  tries again until it works. CTRL+STOP gives up; if part of the data was already
+  transferred, the other computer is then lost.
+- A file works only with the version that made it, with the same `V` setting, and on the
+  same kind of machine.
+
+Known problem, also in older versions with `R`: on a Yamaha AX350II a computer that was in
+BASIC reports "Illegal function call" once, at its first command after the machine was
+restarted. The program and its variables are intact. The machine has two ROMs in slot 0, and
+which one is active is not saved.
+
 ### Two parts
 
 The program used to sit twice in memory, once in each computer, and the copy in the
 sleeping one did nothing. Idea by Ted Chary: use it. Since 5.4 that place is not exchanged
 and holds a second part with different code, which runs there in page 2 while it does the
-swap. Part 1 now has 159 free bytes and part 2 has 64; 5.3 had 4 in all. The two small
+swap. In 5.4 part 1 had 159 free bytes and part 2 had 64; 5.3 had 4 in all. The disk keys of
+5.5 use nearly all of that: 2 and 9 bytes are left. The two small
 system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX a swap
 takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
@@ -67,7 +107,6 @@ built-in Arabic programs may use such modes too and are not safe with Double Com
 
 The palette is not saved.
 
-Not included yet: saving and loading a computer to a file (3.1 and 4.2), see TODO.
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
 
 Tested in openMSX 22.0 with the Philips NMS 8250 and Sony HB-F900 BIOS, under
@@ -80,8 +119,8 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4 and V 0.6 are tested only in
-openMSX so far.
+light is right on the real machine now. 5.4, 5.5 and V 0.6 are tested
+only in openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -144,13 +183,12 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 5.4 and V 0.6 on a real machine
+- Test 5.4, 5.5 and V 0.6 on a real machine
+- Remember which ROM is active in slot 0, see the known problem above
 - One program for both: it checks the machine and installs the method that fits
 - Auto copy waits until the program waits for a key, so in most games it never happens
-- Save and load the sleeping computer from the command line, as options of the same
-  program: `/SAVE NAME.DC` and `/LOAD NAME.DC`. Without them it installs.
-- Save and load with hotkeys, as in 4.2, so the other computer does not have to be in
-  MSX-DOS
+- Save and load in `DCV` too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
+  there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
   too, so it needs at least 144 KB, in practice 256 KB
 - More than two computers, or several save slots, with a 512 KB mapper
@@ -158,14 +196,16 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.4 and V 0.6, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.5 and V 0.6, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 5.4 on simulated memory layouts
+- `tools/test_slots.py`: runs version 5.5 on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
+- `tools/test_disk.py`: tests save and load in openMSX with real disk images: restart, wrong
+  disk, no disk, write protection, disk removed halfway, full and fragmented disks
 - `tools/ROMSAVE.MAC`: saves the ROMs of a Yamaha AX350II to disk, for testing

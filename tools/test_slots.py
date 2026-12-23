@@ -99,7 +99,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 5.4' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 5.5' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -172,7 +172,7 @@ def run(a):
             poke(0x3975+0xC000,*[0]*384);poke(0xFAFC,0x8D);poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);poke(0x80,2,32,82,13);poke(0x100,*com)
             k=other();out.clear();z80.SP=0xEFF0;z80.PC=0x100;go({0});t=''.join(out)
             if bad:want('No second' in t and m[0xFDCC]==0xC9 and other()==k,'R with a damaged second computer');continue
-            want('version 5.4' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
+            want('version 5.5' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')
@@ -190,7 +190,7 @@ def main():
         com=open(d+'/o','rb').read();prn=open(d+'/SRC.PRN',encoding='latin1').read()
     sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','PART2')}
     for k in('TOP','TOP2'):sy[k]=int(re.search(r'^\s+([0-9A-F]{4})\s+%s\s+EQU\s'%k,prn,re.M)[1],16)
-    print('%d bytes; part 1: %d of 373 bytes, part 2: %d of 354'%(len(com),sy['TOP']-0xF975,sy['TOP2']-sy['PART2']))
+    print('%d bytes; part 1: %d of 373 bytes, part 2: %d of 362'%(len(com),sy['TOP']-0xF975,sy['TOP2']-sy['PART2']))
     jobs=[(k,v,com,sy) for k,v in {**OK,**BAD}.items()];bad=0
     with ProcessPoolExecutor(min(6,os.cpu_count() or 2)) as ex:
         for n,e in ex.map(run,jobs):

@@ -127,7 +127,7 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.6' if v else 'version5.4'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version0.6' if v else 'version5.5'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):

@@ -1,5 +1,5 @@
 
-; Double Computer 5.4 - portable version.
+; Double Computer 5.5 - portable version.
 ;
 ; Lives in page 3 RAM, in the PLAY queues, like 1.10. Swaps RAM by copying,
 ; like 2.5 to 4.2, so the running computer always has mapper pages 0-3.
@@ -16,6 +16,13 @@
 ;
 ;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
 ;	FAEAh	VARS		each computer has its own, exchanged
+;
+; Save and load work on the sleeping computer and write sectors directly, like 4.2,
+; so DOS may be busy or gone. The file is prepared before (DC NAME.EXT): 128 KB in one
+; piece. It has 8 blocks of 16 KB: VRAM of the sleeping computer, then its mapper
+; pages 4 to 7. Part 2 is in page 4, so a file always has the ID of the version that
+; made it at SIGPOS. That is checked before anything is read or written: another
+; disk is never touched.
 
 KEY_HOOK	EQU	0FDCCh	;H.KEYC
 INT_HOOK	EQU	0FD9Ah	;H.KEYI
@@ -48,18 +55,56 @@ MAXC		EQU	1800	;auto copy period in interrupts
 COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
 SWAP		EQU	49
 RETR		EQU	54
+SAVE		EQU	55	;F3
+LOADF		EQU	56	;F4
+ENASLT		EQU	0024h
+BREAKX		EQU	00B7h	;carry: CTRL+STOP is pressed
+DSKIO		EQU	4010h
+SECBUF		EQU	0F34Dh	;pointer to a sector buffer of the disk ROM
+DRVTBL		EQU	0FB21h	;disk ROMs: number of drives, slot
+IDWORD		EQU	4455h	;'D', 55h: version of the file; 0D5h with V
+SIGPOS		EQU	3975h	;in the page 3 block, DEST AND 3FFFh
+SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file
 
 	.z80
 
 	LD	A,(KEY_HOOK)
 	CP	0C3h
-	JR	NZ,NEW
+	JP	NZ,NEW
 	LD	HL,(KEY_HOOK+1)
 	LD	DE,PROGRAM
 	OR	A
 	SBC	HL,DE
+	JP	NZ,NEW
+	CALL	OPTIONS		;installed: only a file name is possible
+	LD	A,(V_FILE)
+	OR	A
 	LD	DE,E_TWICE
 	JP	Z,FAIL
+	DI
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,(PART2)
+	LD	A,1
+	OUT	(0FEh),A
+	EI
+	LD	(I_ID),HL
+	LD	A,L
+	AND	7Fh
+	LD	L,A
+	LD	DE,IDWORD
+	SBC	HL,DE
+	LD	DE,E_VERS
+	JP	NZ,FAIL
+	CALL	FILE
+	CALL	PATCH
+	LD	A,(V_NEW)
+	OR	A
+	LD	A,SAVE
+	CALL	NZ,DOIT
+	EI
+	LD	DE,M_FILE
+	JP	PRINT
 NEW:
 	LD	A,(DOSVER)
 	OR	A
@@ -80,6 +125,13 @@ NEW:
 	JP	NZ,FAIL
 
 	CALL	OPTIONS
+	LD	A,(V_BANK)
+	OR	A
+	JR	NZ,NOTV
+	LD	A,(I_ID)
+	OR	80h
+	LD	(I_ID),A
+NOTV:
 
 ; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
 ; they must all be in that slot.
@@ -152,6 +204,12 @@ MT4:
 	OR	A
 	LD	DE,E_RAM
 	JP	NZ,FAIL
+	EI
+	CALL	DISKDEF
+	LD	A,(V_FILE)
+	OR	A
+	CALL	NZ,FILE
+	DI
 
 ; Install
 	LD	HL,S
@@ -235,6 +293,11 @@ SETM:
 	OR	A
 	LD	A,COPY
 	CALL	Z,DOIT		;computer 2 starts from here too
+	CALL	PATCH
+	LD	A,(V_NEW)	;a new file must not stay empty
+	OR	A
+	LD	A,SAVE
+	CALL	NZ,DOIT
 	EI
 	LD	DE,MESS
 	JR	PRINT
@@ -302,26 +365,313 @@ SPREAD:
 	OR	C
 	RET
 
-; R = keep the second computer, V = 16 KB of VRAM each
+; R = keep the second computer, V = 16 KB of VRAM each. A word with any other letter
+; is the file name; DOS has put words 1 and 2 at 5Ch and 6Ch.
 OPTIONS:
 	LD	HL,80h
 	LD	B,(HL)
-	INC	B
-OP1:
-	DEC	B
-	RET	Z
 	INC	HL
+	LD	C,0
+OP1:
+	LD	A,B
+	OR	A
+	RET	Z
 	LD	A,(HL)
+	CP	' '
+	JR	NZ,OP2
+	INC	HL
+	DEC	B
+	JR	OP1
+OP2:
+	INC	C
+	LD	DE,0		;D: R, E: V
+	XOR	A
+	LD	(V_WORD),A
+OP3:
+	LD	A,B
+	OR	A
+	JR	Z,OP6
+	LD	A,(HL)
+	CP	' '
+	JR	Z,OP6
+	INC	HL
+	DEC	B
+	CP	'/'
+	JR	Z,OP3
 	AND	0DFh
 	CP	'R'
-	JR	NZ,OP2
-	LD	(V_REST),A
-OP2:
+	JR	NZ,OP4
+	LD	D,A
+	JR	OP3
+OP4:
 	CP	'V'
-	JR	NZ,OP1
+	JR	NZ,OP5
+	LD	E,A
+	JR	OP3
+OP5:
+	LD	(V_WORD),A
+	JR	OP3
+OP6:
+	LD	A,(V_WORD)
+	OR	A
+	JR	NZ,OP8
+	LD	A,D
+	OR	A
+	JR	Z,OP7
+	LD	(V_REST),A
+OP7:
+	LD	A,E
+	OR	A
+	JR	Z,OP1
 	XOR	A
 	LD	(V_BANK),A
 	JR	OP1
+OP8:
+	LD	A,C
+	CP	3
+	JR	NC,OP1
+	DEC	A
+	LD	A,5Ch
+	JR	Z,OP9
+	LD	A,6Ch
+OP9:
+	LD	(V_FILE),A
+	JR	OP1
+
+; Without a file: the first disk ROM and sector 0, so SAVE and LOAD find no ID there
+DISKDEF:
+	LD	A,(DRVTBL+1)
+	LD	(V_DSLOT),A
+	RET
+
+; Put the disk values into part 1
+PATCH:
+	LD	A,(V_DSLOT)
+	LD	(P_DSLOT),A
+	LD	A,(V_DRV)
+	LD	(P_DRV),A
+	LD	A,(V_MEDIA)
+	LD	(P_MEDIA),A
+	LD	HL,(V_START)
+	LD	(P_START),HL
+	LD	DE,SIGSEC
+	ADD	HL,DE
+	LD	(P_SIGSEC),HL
+	LD	HL,(SECBUF)
+	LD	(P_SECB),HL
+	LD	DE,SIGPOS MOD 512
+	ADD	HL,DE
+	LD	(P_SIGA),HL
+	LD	HL,(I_ID)
+	LD	(P_ID),HL
+	RET
+
+; Find or make the file and get its place on the disk. Does not return if it cannot.
+FILE:
+	LD	A,(V_FILE)
+	LD	L,A
+	LD	H,0
+	LD	DE,FCB
+	LD	BC,12
+	LDIR
+	LD	A,(FCB)
+	OR	A
+	JR	NZ,FI1
+	LD	C,19h		;current drive
+	CALL	5
+	INC	A
+	LD	(FCB),A
+FI1:
+	LD	A,(FCB)		;which disk ROM, and which of its drives?
+	DEC	A
+	LD	HL,DRVTBL
+	LD	B,4
+FI2:
+	CP	(HL)
+	JR	C,FI3
+	SUB	(HL)
+	INC	HL
+	INC	HL
+	DJNZ	FI2
+	LD	DE,E_DISK
+	JP	FAIL
+FI3:
+	LD	(V_DRV),A
+	INC	HL
+	LD	A,(HL)
+	LD	(V_DSLOT),A
+
+	LD	DE,SIG
+	LD	C,1Ah		;transfer address
+	CALL	5
+	CALL	OPEN
+	JR	NZ,MAKE
+	LD	HL,(FCB+16)	;there is a file: it must be ours
+	LD	A,H
+	OR	L
+	LD	DE,E_FILE
+	JP	NZ,FAIL
+	LD	HL,(FCB+18)
+	DEC	HL
+	DEC	HL
+	LD	A,H
+	OR	L
+	JP	NZ,FAIL
+	CALL	ATSIG
+	LD	HL,2
+	LD	DE,FCB
+	LD	C,27h
+	CALL	5
+	LD	HL,(SIG)
+	LD	DE,(I_ID)
+	OR	A
+	SBC	HL,DE
+	LD	DE,E_FILE
+	JP	NZ,FAIL
+	JR	PLACE
+MAKE:
+	LD	DE,FCB
+	LD	C,16h
+	CALL	5
+	OR	A
+	LD	DE,E_FULL
+	JP	NZ,FAIL
+	LD	A,1
+	LD	(V_NEW),A
+	LD	HL,0FFFFh	;write the last byte: DOS takes 128 KB
+	LD	(FCB+33),HL
+	LD	HL,1
+	LD	(FCB+35),HL
+	LD	(FCB+14),HL
+	CALL	WRITE1
+	CALL	ATSIG
+	LD	HL,(I_ID)
+	LD	(SIG),HL
+	LD	HL,2
+	CALL	WRITE
+	LD	DE,FCB
+	LD	C,10h
+	CALL	5
+	CALL	OPEN
+
+; The clusters must follow each other
+PLACE:
+	LD	A,(FCB)
+	LD	E,A
+	LD	C,1Bh		;A = sectors in a cluster, IX = disk data, IY = FAT
+	CALL	5
+	LD	(V_SPC),A
+	LD	A,B
+	CP	2
+	LD	DE,E_DISK
+	JP	NZ,FAIL
+	LD	A,(IX+1)
+	LD	(V_MEDIA),A
+	LD	A,(V_SPC)
+	LD	E,A		;256 sectors
+	LD	D,0
+	LD	HL,256
+	LD	BC,0
+CNT:
+	INC	BC
+	OR	A
+	SBC	HL,DE
+	JR	NZ,CNT
+	DEC	BC		;links to check
+	LD	DE,(FCB+26)
+CHAIN:
+	LD	A,B
+	OR	C
+	JR	Z,FOUND
+	PUSH	BC
+	LD	H,D
+	LD	L,E
+	SRL	H
+	RR	L
+	PUSH	AF
+	ADD	HL,DE
+	PUSH	IY
+	POP	BC
+	ADD	HL,BC
+	LD	C,(HL)
+	INC	HL
+	LD	B,(HL)
+	POP	AF
+	JR	NC,EVEN
+	SRL	B
+	RR	C
+	SRL	B
+	RR	C
+	SRL	B
+	RR	C
+	SRL	B
+	RR	C
+EVEN:
+	LD	A,B
+	AND	0Fh
+	LD	B,A
+	INC	DE
+	LD	H,B
+	LD	L,C
+	OR	A
+	SBC	HL,DE
+	POP	BC
+	DEC	BC
+	JR	Z,CHAIN
+	LD	DE,E_FRAG
+	JR	UNDO
+FOUND:
+	LD	DE,(FCB+26)
+	DEC	DE
+	DEC	DE
+	LD	A,(V_SPC)
+	LD	B,A
+	LD	L,(IX+12)	;first data sector
+	LD	H,(IX+13)
+FO1:
+	ADD	HL,DE
+	DJNZ	FO1
+	LD	(V_START),HL
+	RET
+
+OPEN:
+	LD	DE,FCB
+	LD	C,0Fh
+	CALL	5
+	OR	A
+	RET
+
+ATSIG:
+	LD	HL,SIGPOS
+	LD	(FCB+33),HL
+	LD	HL,1		;+ 64 KB
+	LD	(FCB+35),HL
+	LD	(FCB+14),HL	;record = 1 byte
+	RET
+
+WRITE1:
+	LD	HL,1
+WRITE:
+	LD	DE,FCB
+	LD	C,26h
+	CALL	5
+	OR	A
+	RET	Z
+	LD	DE,E_FULL
+; Error DE. Delete the file, but only if it was made now
+UNDO:
+	LD	A,(V_NEW)
+	OR	A
+	JP	Z,FAIL
+	PUSH	DE
+	LD	DE,FCB
+	LD	C,10h
+	CALL	5
+	LD	DE,FCB
+	LD	C,13h
+	CALL	5
+	POP	DE
+	JP	FAIL
 
 ; R: the second computer must be there, with the same part 2
 CHECK:
@@ -351,6 +701,16 @@ V_SEC:	DB	0
 V_EXP:	DB	0
 V_REST:	DB	0
 V_BANK:	DB	3
+V_FILE:	DB	0
+V_NEW:	DB	0
+V_WORD:	DB	0
+V_DSLOT: DB	0
+V_DRV:	DB	0
+V_MEDIA: DB	0F9h
+V_START: DW	0
+V_SPC:	DB	0
+SIG:	DW	0
+FCB:	DS	40
 SAVED:	DS	8
 
 E_TWICE:
@@ -363,15 +723,29 @@ E_VRAM:
 	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
 E_RAM:
 	DB	'128 KB of mapped RAM in one slot is needed',0Dh,0Ah,'$'
+E_VERS:
+	DB	'Another version is installed',0Dh,0Ah,'$'
+E_FILE:
+	DB	'This file is not from this version of Double computer',0Dh,0Ah,'$'
+E_FULL:
+	DB	'128 KB of free space is needed on the disk',0Dh,0Ah,'$'
+E_FRAG:
+	DB	'The free space is not in one piece, use another disk',0Dh,0Ah,'$'
+E_DISK:
+	DB	'Cannot use this drive',0Dh,0Ah,'$'
+M_FILE:
+	DB	'File is set',0Dh,0Ah,'$'
 E_REST:
 	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer     version 5.4',0Dh,0Ah
+	DB	' Double computer     version 5.5',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
 	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
+	DB	' For SAVE         : < GRAPH >< F3 >',0Dh,0Ah
+	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah
 	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
 
 S	EQU	$
@@ -392,9 +766,11 @@ PROGRAM:
 	JR	Z,ASK
 	CP	SWAP
 	JR	Z,ASK
-	LD	B,SWAP		;hide F1 and F2 from the program, they would type
-	CP	RETR		; their text
-	JR	Z,ASK
+	LD	B,SWAP		;hide F1 to F4 from the program, they would type
+	CP	LOADF+1		; their text
+	JR	NC,OLDKEY
+	CP	RETR
+	JR	NC,ASK
 	CP	53		;F1
 	JR	NZ,OLDKEY
 	LD	A,(AUTO)
@@ -446,7 +822,7 @@ P_PRIM	EQU	$-1
 	OUT	(0A8h),A
 	LD	A,SLEEP
 	OUT	(0FEh),A
-	JP	PART2		;C = request
+	JP	PART2E		;C = request
 RDONE:
 	LD	A,1
 	OUT	(0FEh),A
@@ -499,6 +875,111 @@ BUSY:
 OLDINT:
 	DS	5,0C9h
 
+; Save or load, called from part 2. Screen and its interrupts off, disk ROM in page 1,
+; BIOS in page 0. On to DISK in part 2 if this is our disk.
+DISKON:
+	LD	SP,PSGSAV
+	XOR	A
+	LD	C,1
+	CALL	VDP
+	IN	A,(0A8h)
+	AND	0FCh
+	OUT	(0A8h),A
+	LD	A,0
+P_DSLOT	EQU	$-1
+	LD	H,40h
+	CALL	ENASLT
+	LD	HL,0
+P_SECB	EQU	$-2
+	LD	DE,0
+P_SIGSEC EQU	$-2
+	LD	B,1
+	OR	A
+	CALL	IO
+	JP	C,DISKE
+	LD	HL,(0)
+P_SIGA	EQU	$-2
+	LD	DE,0
+P_ID	EQU	$-2
+	SBC	HL,DE
+	JP	NZ,DISKE
+	JP	DISK
+
+; Block A of the file from memory (carry) or to memory. An error is tried again until it works
+; or CTRL+STOP is pressed: carry
+XFER:
+	PUSH	AF
+	LD	L,A
+	LD	H,0
+	CP	4
+	JR	NC,XF1
+	LD	A,7		;VRAM goes through page 7
+XF1:
+	OUT	(0FEh),A
+	ADD	HL,HL
+	ADD	HL,HL
+	ADD	HL,HL
+	ADD	HL,HL
+	ADD	HL,HL
+	LD	DE,0
+P_START	EQU	$-2
+	ADD	HL,DE
+	EX	DE,HL
+	POP	AF
+	PUSH	AF
+	LD	HL,8000h
+	LD	B,32
+	CALL	IO
+	JR	NC,XF2
+	CALL	BREAKX
+	JR	C,XF2
+	POP	AF
+	JR	XFER
+XF2:
+	POP	BC
+BACK:
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	RET
+
+IO:
+	LD	C,0F9h
+P_MEDIA	EQU	$-1
+	LD	A,0
+P_DRV	EQU	$-1
+	JP	DSKIO
+
+; Block C = 0 to 3: that part of the other screen to (carry) or from page 7
+VMEM:
+	BIT	2,C
+	RET	NZ
+	LD	A,C
+	SET	2,A
+	OUT	(99h),A
+	LD	A,8Eh
+	OUT	(99h),A
+	LD	A,7
+	OUT	(0FEh),A
+	SBC	A,A
+	INC	A
+	LD	D,A		;0: read VRAM, 1: write
+	ADD	A,0B2h
+	LD	(VOP+1),A	;INIR or OTIR
+	XOR	A
+	OUT	(99h),A
+	LD	A,D
+	RRCA
+	RRCA
+	OUT	(99h),A
+	LD	HL,8000h
+	LD	BC,98h
+	LD	D,64
+VOP:
+	INIR
+	DEC	D
+	JR	NZ,VOP
+	JR	BACK
+
 ; SCREEN statement: refuse modes that need more VRAM than one computer has
 GUARD:
 	PUSH	HL
@@ -549,6 +1030,8 @@ S2	EQU	$
 	.phase	DEST-4000h
 
 PART2:
+	DW	IDWORD
+PART2E:
 	LD	SP,STACK2
 	LD	A,C
 	LD	(REQ),A
@@ -562,6 +1045,9 @@ PSG1:
 	OUT	(0A0h),A
 	INI
 	JR	NZ,PSG1
+	LD	A,(REQ)
+	CP	SAVE
+	JP	NC,DISKON
 	LD	A,(AUTO)
 	LD	(AUTO2),A
 
@@ -633,6 +1119,7 @@ VLOOP:
 	EX	DE,HL
 	JR	C,VLOOP
 
+RESTO:
 	LD	HL,RG0SAV
 	LD	BC,24*256
 REGS:
@@ -658,6 +1145,48 @@ PSG2:
 	LD	A,(PPISAV)
 	OUT	(0AAh),A
 	JP	RDONE
+
+; Save or load. Block 4 is part 2 itself with its variables, so everything is on the
+; stack: B = request, bit 0: save. When saving, page 7 is written first, because the
+; screen goes through it; at the end it is always read back.
+DISK:
+	LD	A,(REQ)
+	LD	B,A
+	LD	C,0
+	PUSH	BC
+	RRCA
+	LD	A,7
+	CALL	C,XFER
+	POP	BC
+	JR	C,DISKE
+DLOOP:
+	PUSH	BC
+	LD	A,B
+	RRCA
+	CALL	C,VMEM
+	POP	BC
+	PUSH	BC
+	LD	A,C
+	CP	7
+	JR	Z,DREAD		;no carry
+	LD	A,B
+	RRCA
+	LD	A,C
+DREAD:
+	CALL	XFER
+	POP	BC
+	JR	C,DISKE
+	PUSH	BC
+	LD	A,B
+	RRCA
+	CALL	NC,VMEM
+	POP	BC
+	INC	C
+	BIT	3,C
+	JR	Z,DLOOP
+DISKE:
+	DI			;the disk ROM may leave them on
+	JR	RESTO
 
 ISSWAP:
 	LD	A,(REQ)
@@ -732,12 +1261,13 @@ REQ	EQU	TOP2
 SOURCE	EQU	TOP2+1
 AUTO2	EQU	TOP2+2
 STACK2	EQU	VARS-4000h	;down from here
-L_STACK	EQU	16
+L_STACK	EQU	8
 
 	.dephase
 
 LEN2	EQU	$-S2
 I_SIZE	EQU	P_SIZE-PART2+S2
+I_ID	EQU	S2
 
 	IF	TOP GT VARS
 	.ERROR TOO LONG

@@ -16,7 +16,7 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
 - swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
-- retrieve: GRAPH then F2, new in 5.4 (`DC` only), see "Save slot"
+- retrieve: GRAPH then F2, new in 5.4 and V 0.6, see "Save slot"
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
@@ -39,6 +39,12 @@ swap. Part 1 now has 159 free bytes and part 2 has 64; 5.3 had 4 in all. The two
 system areas that 5.3 used (FB03h and FFD9h) are not needed any more. In openMSX a swap
 takes 3.3 seconds as before, a copy or retrieve 1.6 instead of 2.6.
 
+`DCV` does the same since 0.6, but there the second part sleeps in video memory, where the
+Z80 cannot run it. So it is four pieces of 80 bytes, loaded one after another into a window
+in part 1. A program that uses too much video memory destroys them, so they are checked
+first: if they are damaged, the keys do nothing. The space is nearly full again: 1 byte in
+part 1, and 32 bytes in video memory.
+
 ### When a swap happens
 
 The video chip has a write address that a program cannot read back, so a swap in the
@@ -59,8 +65,7 @@ screen and font with `DC`, its RAM with `DCV`. Since 5.2 and V 0.4 the menu is s
 and BASIC starts directly. Without Double Computer the menu works as before. The
 built-in Arabic programs may use such modes too and are not safe with Double Computer.
 
-The palette is not saved. `DCV` uses two small system areas (FB03h, RS-232, and FFD9h) and
-refuses to start if a cartridge already uses them; so did `DC` up to 5.3.
+The palette is not saved.
 
 Not included yet: saving and loading a computer to a file (3.1 and 4.2), see TODO.
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
@@ -75,7 +80,8 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4 is tested only in openMSX so far.
+light is right on the real machine now. 5.4 and V 0.6 are tested only in
+openMSX so far.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -86,8 +92,8 @@ Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 memory. Idea by Ted Chary: the other computer sleeps in video memory. Each computer has
 its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 
-- Same keys as `DC`. A swap takes 2.7 seconds, or 2.1 with `DCV V` (16 KB of video
-  memory each), measured in openMSX.
+- Same keys as `DC`. A swap takes 2.8 seconds, or 2.2 with `DCV V` (16 KB of video
+  memory each), a copy 1.3 and a retrieve 1.7, measured in openMSX.
 - Programs that use more than 32 KB of video memory (SCREEN 7, 8 and 10-12, or extra
   pages in SCREEN 5 and 6) overwrite the other computer. With `V` the limit is 16 KB, so
   SCREEN 5 and 6 are not safe either.
@@ -97,8 +103,8 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
 - `DC` has the same guard since 5.1: 7 and up, or 5 and up with `V`.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: 0.2 added the SCREEN guard, 0.3 the waiting swap, 0.4 skips the Arabic menu and
-0.5 keeps the keyboard lights. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
+Status: 0.2 added the SCREEN guard, 0.3 the waiting swap, 0.4 skips the Arabic menu,
+0.5 keeps the keyboard lights, 0.6 has two parts and retrieve. 0.4 works on a real Yamaha AX350II. Version 0.1 works on a real Sanyo PHC-70FD without a memory expansion (December
 2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
 with MSX2 and MSX2+ BIOS.
 
@@ -138,10 +144,8 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 5.4 on a real machine
-- `DCV`: two parts and retrieve there too, done separately, because its second part sleeps
-  in video memory and cannot run there
-- Then one program for both: it checks the machine and installs the method that fits
+- Test 5.4 and V 0.6 on a real machine
+- One program for both: it checks the machine and installs the method that fits
 - Auto copy waits until the program waits for a key, so in most games it never happens
 - Save and load the sleeping computer from the command line, as options of the same
   program: `/SAVE NAME.DC` and `/LOAD NAME.DC`. Without them it installs.
@@ -154,7 +158,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.4 and V 0.5, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled versions 5.4 and V 0.6, ready to copy to a disk
 - `DC.MAC`: the source, converted to UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`

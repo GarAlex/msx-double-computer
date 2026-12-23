@@ -6,6 +6,17 @@
 ;	08000h-0FFFFh	screen of the other computer
 ;	10000h-1FFFFh	RAM of the other computer, all 64 KB
 ;
+; The program has two parts, as in DC.MAC. The place of part 1 (F980h-FADFh) is not
+; exchanged, so in the other computer it holds part 2. That is in video memory and
+; cannot run there: part 2 is four overlays, loaded one after another into WINDOW.
+;
+;	F975h	PROGRAM		same code in both computers, so exchanging it is harmless
+;	F980h	KEEP		part 1 and WINDOW, or part 2 in the other computer
+;	FAE0h	TAIL		CHGE, same in both, and VARS, each computer has its own
+;
+; A program that uses too much video memory destroys part 2 too, so it is checked
+; before every use. If it is damaged, nothing happens.
+;
 ; A swap loses the VRAM address the program was writing to, and the VDP cannot
 ; tell it. So a swap or copy waits until the program waits for a key in CHGET.
 ; Pressing the same keys again does it at once.
@@ -19,10 +30,6 @@ INT_HOOK	EQU	0FD9Ah	;H.KEYI
 CHG_HOOK	EQU	0FDC2h	;H.CHGE, start of CHGET
 PUTPNT		EQU	0F3F8h	;keyboard buffer: next free place
 GETPNT		EQU	0F3FAh	;keyboard buffer: next character
-DEST2		EQU	0FB03h	;RS-232 work area; FB20h up belongs to the disk
-L_DEST2		EQU	29
-DEST3		EQU	0FFD9h	;unused, before RG8SAV
-L_DEST3		EQU	14
 WAIT		EQU	3	;interrupts CHGET must have waited
 RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
 SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
@@ -37,12 +44,24 @@ RG8SAV		EQU	0FFE7h
 SSLOT		EQU	0FFFFh
 DEST		EQU	0F975h
 LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
+KEEP		EQU	0F980h	;both must be multiples of L_BUF
+TAIL		EQU	0FAE0h
+L_WIN		EQU	80
+WINDOW		EQU	TAIL-L_WIN
+REQ		EQU	WINDOW-1	;used only during a swap or copy
+SOURCE		EQU	WINDOW-2
+AUTO2		EQU	WINDOW-3
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
 STACK		EQU	BUF+2*L_BUF+16
 PSGSAV		EQU	STACK
 SP_POINT	EQU	PSGSAV+16
+PPISAV		EQU	SP_POINT+2
+SLOTSAV		EQU	PPISAV+1
 MAXC		EQU	1800	;auto copy period in interrupts
+COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
+SWAP		EQU	49
+RETR		EQU	54
 
 	.z80
 
@@ -75,22 +94,6 @@ NEW:
 	JP	NZ,FAIL
 
 	CALL	OPTIONS
-
-	XOR	A		;are the two small areas free?
-	LD	HL,DEST2
-	LD	B,L_DEST2
-FREE2:
-	OR	(HL)
-	INC	HL
-	DJNZ	FREE2
-	LD	HL,DEST3
-	LD	B,L_DEST3
-FREE3:
-	OR	(HL)
-	INC	HL
-	DJNZ	FREE3
-	LD	DE,E_RS
-	JP	NZ,FAIL
 
 ; Find the slot of the page 3 RAM. MSX-DOS has RAM in all four pages;
 ; they must all be in that slot.
@@ -126,23 +129,19 @@ MAPPER:
 	LD	DE,PROGRAM
 	LD	BC,LEN
 	LDIR
-	LD	HL,S2
-	LD	DE,DEST2
-	LD	BC,LEN2
-	LDIR
-	LD	HL,S3
-	LD	DE,DEST3
-	LD	BC,LEN3
+	LD	HL,ST
+	LD	DE,TAIL
+	LD	BC,LENT
 	LDIR
 	LD	A,(V_PRIM)
-	LD	(P_PRIM),A
+	LD	(I_PRIM),A
 	LD	A,(V_SEC)
-	LD	(P_SEC),A
+	LD	(I_SEC),A
 	LD	A,(V_BANK)
 	OR	A
 	JR	NZ,BIG
 	LD	A,3Fh		;V: 16 KB, SCREEN 0-4
-	LD	(P_SIZE),A
+	LD	(I_SIZE),A
 	LD	A,5
 	LD	(P_MODE),A
 BIG:
@@ -150,11 +149,30 @@ BIG:
 	OR	A
 	JR	NZ,EXPANDED
 	LD	HL,0		;not expanded: FFFFh is plain RAM,
-	LD	(P_SW1),HL	; so remove the writes to it
-	LD	(P_SW1+1),HL
-	LD	(P_SW2),HL
-	LD	(P_SW2+1),HL
+	LD	(I_SW1),HL	; so remove the writes to it
+	LD	(I_SW1+1),HL
+	LD	(I_SW2),HL
+	LD	(I_SW2+1),HL
 EXPANDED:
+	LD	DE,KEEP		;part 2 goes to video memory
+	LD	BC,440h
+	CALL	ADDR
+	LD	HL,S2
+	LD	DE,LEN2
+	LD	C,0
+PUT2:
+	LD	A,(HL)
+	OUT	(98h),A
+	XOR	C
+	RLCA
+	LD	C,A
+	INC	HL
+	DEC	DE
+	LD	A,D
+	OR	E
+	JR	NZ,PUT2
+	LD	A,C
+	LD	(P_SUM),A
 	LD	HL,KEY_HOOK
 	LD	DE,OLDKEY
 	LD	BC,5
@@ -192,7 +210,7 @@ SETM:
 	OR	B
 	LD	(MODE),A
 
-	LD	A,48
+	LD	A,COPY
 	CALL	DOIT		;computer 2 starts from here too
 	EI
 	LD	DE,MESS
@@ -289,18 +307,17 @@ E_DOS2:
 	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
 E_MSX2:
 	DB	'For MSX-2 only',0Dh,0Ah,'$'
-E_RS:
-	DB	'A cartridge uses the memory this needs',0Dh,0Ah,'$'
 E_VRAM:
 	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
 E_RAM:
 	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
 MESS:
-	DB	' Double computer V   version 0.5',0Dh,0Ah
+	DB	' Double computer V   version 0.6',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
+	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
 	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
 
 S	EQU	$
@@ -317,16 +334,18 @@ PROGRAM:
 	XOR	A
 	LD	(GRAPH),A
 	LD	A,B
-	AND	0FEh
-	CP	48		;48: SHIFT, 49: CTRL
-	LD	A,B
+	CP	COPY
+	JR	Z,ASK
+	CP	SWAP
+	JR	Z,ASK
+	LD	B,SWAP		;hide F1 and F2 from the program, they would type
+	CP	RETR		; their text
 	JR	Z,ASK
 	CP	53		;F1
 	JR	NZ,OLDKEY
 	LD	A,(AUTO)
 	CPL
 	LD	(AUTO),A
-	LD	B,49		;hide F1 from the program, it would type its text
 	JR	PASS
 SETG:
 	LD	(GRAPH),A
@@ -343,143 +362,47 @@ ASK:
 	LD	(HL),A
 	POP	HL
 	JR	NZ,PASS
-; A = 49: swap, 48: copy this computer to the other one.
+; A = SWAP, COPY this computer to the other one, or RETRieve the other one: copy
+; it to this one and keep it.
 DOIT:
-	CP	49		;carry = copy
 ; Both computers stop and go on with the same stack frame. The BIOS calls
 ; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
 	PUSH	HL
-	LD	A,I		;P/V = interrupts on, carry is kept
+	LD	(REQ),A
+	LD	A,I		;P/V = interrupts on
 	DI
 	PUSH	AF
-	SBC	A,A
-	INC	A
-	ADD	A,A
-	EXX
-	LD	D,A		;D' = 2: swap, 0: copy. The BIOS has saved D'
-	EXX
 	XOR	A
 	LD	(WHAT),A
-
-	IN	A,(0AAh)	;CAPS light
-	PUSH	AF
-	LD	HL,PSGSAV
-	LD	BC,10A2h	;all 16: the CODE light is in register 15
-PSG1:
-	LD	A,B
-	DEC	A
-	OUT	(0A0h),A
-	INI
-	JR	NZ,PSG1
-
-	IN	A,(0A8h)
-	PUSH	AF
-	LD	A,(SSLOT)
-	CPL
-	PUSH	AF
 	LD	(SP_POINT),SP
 	LD	SP,STACK
 
-	LD	A,0
-P_SEC	EQU	$-1
-P_SW1:
-	LD	(SSLOT),A
-	LD	A,0
-P_PRIM	EQU	$-1
-	OUT	(0A8h),A
-
-	XOR	A		;screen off
-	LD	D,A		;DE = 0 for RLOOP
-	LD	E,A
-	LD	C,1
-	CALL	VDP
-
-; Page 3 is exchanged too, while this runs. That is safe: the code is the same
-; in both computers, and BUF and STACK hold nothing when they are overwritten.
-RLOOP:
-	LD	BC,400h
-	LD	HL,BUF
-	CALL	VREAD
-	LD	H,D
-	LD	L,E
-	LD	BC,440h
-	CALL	VWRITE
-	CALL	MODEQ
-	JR	Z,RCOPY
-	LD	HL,BUF
-	LD	C,L_BUF-1	;B = 0 after VWRITE
-	LDIR
-	LD	A,D		;never write to FFFFh, the slot register
-	AND	E
-	INC	A
-	JR	Z,RDONE
-	LDI
-	JR	RLOOP
-RCOPY:
-	EX	DE,HL
+	LD	DE,KEEP		;is part 2 still there?
+	CALL	RADDR
+	LD	DE,LEN2
+	LD	C,0
+CK:
+	IN	A,(98h)
+	XOR	C
+	RLCA
+	LD	C,A
+	DEC	DE
 	LD	A,D
 	OR	E
-	JR	NZ,RLOOP
-	LD	DE,AUTO		;auto copy stays with this computer only
-	LD	BC,440h
-	CALL	ADDR
-	XOR	A
-	OUT	(98h),A
+	JR	NZ,CK
+	LD	A,C
+	CP	0
+P_SUM	EQU	$-1
+	LD	DE,KEEP		;overlay 0
+	JR	Z,LOAD
+	LD	A,(RG8SAV+6)	;no: only repair the VRAM bank
+	LD	C,14
+	CALL	VDP
 RDONE:
 	LD	SP,(SP_POINT)
-	POP	AF
-P_SW2:
-	LD	(SSLOT),A
-	POP	AF
-	OUT	(0A8h),A
-	LD	DE,8000h-L_BUF	;32 KB, from the end down
-P_SIZE	EQU	$-1
-VLOOP:
-	LD	HL,BUF
-	CALL	MODEQ
-	LD	B,A		;for this computer: from the other one, or
-	LD	C,0		; from itself if copying
-	CALL	VREAD
-	LD	C,0		;B = 0 after VREAD and VWRITE
-	CALL	VREAD
-	LD	L,BUF AND 0FFh	;H has not changed
-	LD	C,40h
-	CALL	VWRITE
-	LD	BC,240h
-	CALL	VWRITE
-	LD	HL,-L_BUF
-	ADD	HL,DE
-	EX	DE,HL
-	JR	C,VLOOP
-
-	LD	HL,RG0SAV
-	LD	BC,24*256
-REGS:
-	LD	A,(HL)
-	CALL	VDP
-	INC	HL
-	INC	C
-	LD	A,C
-	CP	8
-	JR	NZ,REGS1
-	LD	HL,RG8SAV
-REGS1:
-	DJNZ	REGS
-
-	LD	HL,PSGSAV
-	LD	BC,10A1h
-PSG2:
-	LD	A,B
-	DEC	A
-	OUT	(0A0h),A
-	OUTI
-	JR	NZ,PSG2
-	POP	AF
-	OUT	(0AAh),A
-
 	POP	AF
 	JP	PO,NOINT
 	EI
@@ -490,11 +413,34 @@ NOINT:
 	POP	AF
 	RET
 
+; Load the overlay at DE and run it. The screen may be on, so not too fast.
+LOAD:
+	CALL	RADDR
+	LD	HL,WINDOW
+	LD	B,L_WIN
+LOAD1:
+	IN	A,(98h)
+	LD	(HL),A
+	INC	HL
+	DJNZ	LOAD1
+	JP	WINDOW
+
+ISSWAP:
+	LD	A,(REQ)
+	CP	SWAP
+	RET
+
+VREAD:
+	CALL	ADDR
+	INIR
+	RET
 VWRITE:
 	CALL	ADDR
 	OTIR
 	RET
 
+RADDR:
+	LD	BC,400h		;read the other RAM
 ; VRAM address: DE + 16 KB * B, C = 40h to write
 ; B = 0: running screen, 2: other screen, 4: other RAM
 ADDR:
@@ -531,7 +477,7 @@ TICK:
 	LD	A,H
 	OR	L
 	JR	NZ,TICK1
-	LD	A,48
+	LD	A,COPY
 	LD	(WHAT),A
 	LD	HL,MAXC
 TICK1:
@@ -555,22 +501,6 @@ BUSY:
 OLDINT:
 	DS	5,0C9h
 
-VARS:
-GRAPH:	DB	0
-AUTO:	DB	0
-COUNT:	DW	MAXC
-WHAT:	DB	0
-DELAY:	DB	WAIT
-WAITP:	DW	0
-TOP	EQU	$
-
-	.dephase
-
-LEN	EQU	$-S
-S2	EQU	$
-
-	.phase	DEST2
-
 ; SCREEN statement: refuse modes that need more VRAM than one computer has
 GUARD:
 	PUSH	HL
@@ -586,26 +516,14 @@ GOOD:
 	POP	HL
 	RET
 
-VREAD:
-	CALL	ADDR
-	INIR
-	RET
-
-MODEQ:
-	EXX
-	LD	A,D
-	EXX
-	OR	A
-	RET
-
-TOP2	EQU	$
+TOP	EQU	$
 
 	.dephase
 
-LEN2	EQU	$-S2
-S3	EQU	$
+LEN	EQU	$-S
+ST	EQU	$
 
-	.phase	DEST3
+	.phase	TAIL
 
 ; Start of CHGET
 CHGE:
@@ -616,20 +534,223 @@ CHGE:
 OLDCHG:
 	DS	5,0C9h
 
-TOP3	EQU	$
+GRAPH:	DB	0
+AUTO:	DB	0
+COUNT:	DW	MAXC
+WHAT:	DB	0
+DELAY:	DB	WAIT
+WAITP:	DW	0
+TOPT	EQU	$
 
 	.dephase
 
-LEN3	EQU	$-S3
+LENT	EQU	$-ST
+S2	EQU	$
 
-	IF	TOP GT LIMIT
+; Part 2, overlay 0: all pages to RAM, screen off, save the sound and lights
+	.phase	WINDOW
+
+	IN	A,(0A8h)
+	LD	L,A
+	LD	A,(SSLOT)
+	CPL
+	LD	H,A
+	LD	(SLOTSAV),HL
+	LD	A,0
+P_SEC	EQU	$-1
+P_SW1:
+	LD	(SSLOT),A
+	LD	A,0
+P_PRIM	EQU	$-1
+	OUT	(0A8h),A
+	XOR	A
+	LD	C,1
+	CALL	VDP
+	IN	A,(0AAh)	;CAPS light
+	LD	(PPISAV),A
+	LD	HL,PSGSAV
+	LD	BC,10A2h	;all 16: the CODE light is in register 15
+PSG1:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	INI
+	JR	NZ,PSG1
+	LD	A,(AUTO)
+	LD	(AUTO2),A
+	LD	DE,KEEP+L_WIN
+	JP	LOAD
+END0	EQU	$
+	DS	WINDOW+L_WIN-$
+
+	.dephase
+
+S21	EQU	$
+
+; Overlay 1: RAM. Page 3 is exchanged too, while this runs, except KEEP to TAIL. BUF
+; and STACK hold nothing when they are overwritten: no CALL is active then.
+	.phase	WINDOW
+
+	LD	DE,0
+RLOOP:
+	CALL	ISSWAP
+	JR	C,RCOPY
+	LD	BC,400h
+	LD	HL,BUF
+	CALL	VREAD
+	CALL	ISSWAP
+	JR	NZ,RGET		;retrieve: the other computer does not change
+RCOPY:
+	LD	H,D
+	LD	L,E
+	LD	BC,440h
+	CALL	VWRITE
+	CALL	ISSWAP
+	JR	C,RNEXT
+RGET:
+	LD	HL,BUF
+	LD	BC,L_BUF-1
+	LDIR
+	LD	A,D		;never write to FFFFh, the slot register
+	AND	E
+	INC	A
+	JR	Z,RAMOK
+	LDI
+	DEC	DE
+RNEXT:
+	LD	A,E		;to the start of the next block
+	OR	L_BUF-1
+	LD	E,A
+	INC	DE
+	LD	A,E
+	CP	KEEP AND 0FFh
+	JR	NZ,RTEST
+	LD	A,D
+	CP	HIGH KEEP
+	JR	NZ,RTEST
+	LD	DE,TAIL
+RTEST:
+	LD	A,D
+	OR	E
+	JR	NZ,RLOOP
+RAMOK:
+	LD	DE,KEEP+2*L_WIN
+	JP	LOAD
+END1	EQU	$
+	DS	WINDOW+L_WIN-$
+
+	.dephase
+
+S22	EQU	$
+
+; Overlay 2: the screens
+	.phase	WINDOW
+
+	CALL	ISSWAP
+	LD	A,2
+	JR	NC,FROM
+	XOR	A
+FROM:
+	LD	(SOURCE),A	;0: this screen, 2: the other one
+	LD	DE,8000h-L_BUF	;32 KB, from the end down
+P_SIZE	EQU	$-1
+VLOOP:
+	LD	HL,BUF
+	LD	A,(SOURCE)
+	LD	B,A
+	LD	C,0
+	CALL	VREAD
+	CALL	ISSWAP
+	LD	BC,0
+	CALL	Z,VREAD
+	LD	L,BUF AND 0FFh	;H has not changed
+	LD	A,(SOURCE)
+	XOR	2
+	LD	B,A
+	LD	C,40h
+	CALL	VWRITE
+	CALL	ISSWAP
+	LD	BC,240h
+	CALL	Z,VWRITE
+	LD	HL,-L_BUF
+	ADD	HL,DE
+	EX	DE,HL
+	JR	C,VLOOP
+	LD	DE,KEEP+3*L_WIN
+	JP	LOAD
+END2	EQU	$
+	DS	WINDOW+L_WIN-$
+
+	.dephase
+
+S23	EQU	$
+
+; Overlay 3: auto copy setting, VDP registers, sound and lights
+	.phase	WINDOW
+
+	CALL	ISSWAP
+	JR	Z,AUTOOK
+	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
+	LD	(AUTO),A
+	JR	NC,AUTOOK
+	LD	DE,AUTO		;copy: auto copy stays with this computer only
+	LD	BC,440h
+	CALL	ADDR
+	XOR	A
+	OUT	(98h),A
+AUTOOK:
+	LD	HL,RG0SAV
+	LD	BC,24*256
+REGS:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	LD	A,C
+	CP	8
+	JR	NZ,REGS1
+	LD	HL,RG8SAV
+REGS1:
+	DJNZ	REGS
+
+	LD	HL,PSGSAV
+	LD	BC,10A1h
+PSG2:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	OUTI
+	JR	NZ,PSG2
+	LD	A,(PPISAV)
+	OUT	(0AAh),A
+	LD	HL,(SLOTSAV)
+	LD	A,H
+P_SW2:
+	LD	(SSLOT),A
+	LD	A,L
+	OUT	(0A8h),A
+	JP	RDONE
+
+END3	EQU	$
+	DS	WINDOW+L_WIN-$
+
+	.dephase
+
+LEN2	EQU	$-S2
+I_SEC	EQU	P_SEC-WINDOW+S2
+I_PRIM	EQU	P_PRIM-WINDOW+S2
+I_SW1	EQU	P_SW1-WINDOW+S2
+I_SW2	EQU	P_SW2-WINDOW+S23
+I_SIZE	EQU	P_SIZE-WINDOW+S22
+
+	IF	TOP GT AUTO2
 	.ERROR TOO LONG
 	ENDIF
-	IF	TOP2 GT DEST2+L_DEST2
-	.ERROR TOO LONG 2
+	IF	TOPT GT LIMIT
+	.ERROR TOO LONG T
 	ENDIF
-	IF	TOP3 GT DEST3+L_DEST3
-	.ERROR TOO LONG 3
+	IF	(END0 GT TAIL) OR (END1 GT TAIL) OR (END2 GT TAIL) OR (END3 GT TAIL)
+	.ERROR TOO LONG 2
 	ENDIF
 
 	END

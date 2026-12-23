@@ -27,7 +27,8 @@ MSX-DOS 1, with RAM in slots 3-1, 3-2, 3-3 and 2 (not expanded), and from BASIC 
 RAM in 3-0 and 1-2 as well. Not yet tested with a Yamaha BIOS.
 
 On a real Sanyo PHC-70FD (64 KB of RAM), 5.0 starts and correctly refuses to install.
-Swapping has not been tested on a real machine yet.
+Swapping with 5.0 has not been tested on a real machine yet; Double Computer V has, see
+below.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -47,7 +48,9 @@ its full 64 KB of RAM and 32 KB of video memory. No memory mapper is needed.
   SCREEN 7 or 8 destroys the other computer. This applies to 5.0 on MSX2+ too.
 - Build it with `tools/build.py DCV.MAC build/DCV.COM`.
 
-Status: version 0.1, tested only in openMSX, with MSX2 and MSX2+ BIOS.
+Status: version 0.1. Works on a real Sanyo PHC-70FD without a memory expansion (December
+2026): Logo under MSX-DOS on one computer, MSX-BASIC on the other. Also tested in openMSX
+with MSX2 and MSX2+ BIOS.
 
 ## Authors
 

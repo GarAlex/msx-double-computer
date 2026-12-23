@@ -44,7 +44,7 @@ built-in Arabic programs may use such modes too and are not safe with Double Com
 The palette is not saved. Both programs use two small system areas (FB03h, RS-232, and
 FFD9h) and refuse to start if a cartridge already uses them.
 
-Not included yet: saving and loading a computer to a file (3.1 and 4.2).
+Not included yet: saving and loading a computer to a file (3.1 and 4.2), see TODO.
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
 
 Tested in openMSX 22.0 with the Philips NMS 8250 and Sony HB-F900 BIOS, under
@@ -117,6 +117,14 @@ By their banners, 1.10 and 1.20 are from 1989 and the later versions from 1992.
 Version 2.0 is missing: its only surviving source is damaged.
 
 Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
+
+## TODO
+
+- `DCFILE`, a separate MSX-DOS program that saves the other, sleeping computer to a disk
+  file and loads it back, for `DC` and `DCV`:
+  - `DCFILE /SAVE NAME.DC`
+  - `DCFILE /LOAD NAME.DC`
+- Test on a Turbo-R
 
 ## Files
 

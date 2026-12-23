@@ -296,6 +296,7 @@ PROGRAM:
 	LD	A,(AUTO)
 	CPL
 	LD	(AUTO),A
+	LD	B,49		;hide F1 from the program, it would type its text
 	JR	PASS
 SETG:
 	LD	(GRAPH),A
@@ -307,12 +308,16 @@ OLDKEY:
 COPY:
 	SCF
 ; Carry: 0 = swap, 1 = copy this computer to the other one.
-; Interrupts are off. Both computers stop and go on with the same stack frame.
+; Both computers stop and go on with the same stack frame. The BIOS calls
+; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
 ENTRY:
 	PUSH	AF
 	PUSH	BC
 	PUSH	DE
 	PUSH	HL
+	LD	A,I		;P/V = interrupts on, carry is kept
+	DI
+	PUSH	AF
 	SBC	A,A
 	LD	D,A		;D = mode
 
@@ -456,6 +461,10 @@ PSG2:
 	INC	HL
 	DJNZ	PSG2
 
+	POP	AF
+	JP	PO,NOINT
+	EI
+NOINT:
 	POP	HL
 	POP	DE
 	POP	BC

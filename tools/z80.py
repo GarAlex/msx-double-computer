@@ -2,7 +2,7 @@
 def inp(p):return 255
 def outp(p,v):pass
 M=bytearray(65536);r=[0]*8 # B C D E H L _ A
-F=0;SP=0xF000;PC=0x100;ix=[0,0];alt=[0]*9;I=0
+IFF=0;F=0;SP=0xF000;PC=0x100;ix=[0,0];alt=[0]*9;I=0
 def w8(a,v):M[a&65535]=v&255
 def r16(a):return M[a&65535]|M[(a+1)&65535]<<8
 def w16(a,v):w8(a,v);w8(a+1,v>>8)
@@ -57,7 +57,7 @@ def rot(y,v):
     else:n=v&1;q=v>>1
     F=sz(q)|P[q]|n;return q
 def step():
-    global F,PC,SP
+    global F,PC,SP,IFF
     op=fetch();x=None
     while op in(0xDD,0xFD):x=0 if op==0xDD else 1;op=fetch()
     if op==0xED:return ed()
@@ -161,6 +161,7 @@ def step():
         elif y==3:r[7]=inp(fetch())
         elif y==4:v=r16(SP);w16(SP,pair(2,x));setp(2,v,x)
         elif y==5:r[2:4],r[4:6]=r[4:6],r[2:4]
+        else:IFF=y&1
     elif z==4:
         a=f16()
         if cond(y):push(PC);PC=a
@@ -194,7 +195,7 @@ def ed():
             else:w8(h,(m<<4|a&15)&255);a=a&0xF0|m>>4
             r[7]=a;F=F&1|sz(a)|P[a]
         elif op==0x5F:r[7]=PC*7&127
-        elif op==0x57:r[7]=I
+        elif op==0x57:r[7]=I;F=F&1|sz(I)|(4 if IFF else 0)
         return
     if g==2 and z<2 and y>=4:
         s=-1 if y&1 else 1

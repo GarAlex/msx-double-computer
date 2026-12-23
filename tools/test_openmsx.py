@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Run build/DC.COM in openMSX with a real Philips NMS 8250 BIOS.
+usage: OPENMSX=/path/to/openmsx ROMS=/dir/with/system/roms tools/test_openmsx.py [name filter]
+BASIC cases: no disk ROM needed. All pages are set to RAM and small stand-ins for the
+MSX-DOS entry points are put in place.
+DOSDIR=directory with MSXDOS.SYS and COMMAND.COM: a real MSX-DOS session (RAM in 3-2).
+DOSSYS=an MSXDOS.SYS file: real MSX-DOS on several layouts, with DC.COM started in place
+of the shell. Both need a WD2793 disk ROM called DISK.ROM in ROMS. If ROMS has the Sony
+HB-F900 main and sub ROM, the DOSSYS cases run with that BIOS too."""
+import hashlib,os,re,shutil,subprocess,sys,tempfile
+from concurrent.futures import ThreadPoolExecutor
+here=os.path.dirname(os.path.abspath(__file__))
+exe=os.environ.get('OPENMSX') or sys.exit('Set OPENMSX');roms=os.environ.get('ROMS') or sys.exit('Set ROMS')
+com=open(here+'/../build/DC.COM','rb').read()
+BIOS='6103b39f1e38d1aa2d84b1c3219c44f1abb5436e';SUB='5c1f9c7fb655e43d38e5dd1fcc6b942b2ff68b02'
+# name: (RAM slot, sub-ROM slot, RAM KB)
+CASES={'3-2 as in the NMS 8250':('3-2','3-0',128),'3-3 as in the Sony HB-F700':('3-3','3-0',256),'3-1 as in the Sony HB-F900':('3-1','3-0',256),
+ '3-0':('3-0','3-1',128),'2, not expanded':('2','3-0',128),'1-2, expanded cartridge slot':('1-2','3-0',512),'3-2, only 64 KB':('3-2','3-0',64)}
+DOS={'MSX-DOS session, RAM 3-2, disk 3-3':('3-2','3-0',128,'3-3','session')}
+SHELL={'MSX-DOS, RAM 3-2, disk 3-3':('3-2','3-0',128,'3-3','shell'),'MSX-DOS, RAM 3-3, disk 3-1':('3-3','3-0',256,'3-1','shell'),
+ 'MSX-DOS, RAM 3-1, disk 3-2':('3-1','3-0',256,'3-2','shell'),'MSX-DOS, RAM 2 not expanded, disk 3-1':('2','3-0',128,'3-1','shell')}
+SONY=('0081ea0d25bc5cd8d70b60ad8cfdc7307812c0fd','0fbd45ef3dd7bb82d4c31f1947884f411f1ca344')
+def xml(ram,sub,kb,fdc=None,kind=None,bios=(BIOS,SUB)):
+    rom=lambda i,s,z:'<ROM id="%s"><mem base="0x0000" size="%s"/><rom><sha1>%s</sha1></rom></ROM>'%(i,z,s)
+    t={('0',None):rom('BIOS',bios[0],'0x8000')}
+    k=lambda s:tuple(s.split('-')) if '-' in s else (s,None)
+    t[k(sub)]=rom('Sub ROM',bios[1],'0x10000')
+    t[k(ram)]='<MemoryMapper id="Main RAM"><mem base="0x0000" size="0x10000"/><size>%d</size></MemoryMapper>'%kb
+    if fdc:
+        sha=hashlib.sha1(open(os.path.join(roms,'DISK.ROM'),'rb').read()).hexdigest()
+        t[k(fdc)]='<WD2793 id="FDC"><connectionstyle>Philips</connectionstyle><mem base="0x0000" size="0x10000"/><rom_visibility base="0x4000" size="0x4000"/><rom><sha1>%s</sha1></rom><drives>1</drives></WD2793>'%sha
+    o=''
+    for p in '0123':
+        body=''.join(v if s is None else '<secondary slot="%s">%s</secondary>'%(s,v) for (q,s),v in sorted(t.items(),key=str) if q==p)
+        o+='<primary slot="%s">%s</primary>'%(p,body) if body else '<primary external="true" slot="%s"/>'%p
+    return '''<?xml version="1.0"?><!DOCTYPE msxconfig SYSTEM 'msxconfig2.dtd'><msxconfig><info><manufacturer>Test</manufacturer><code>DC</code><release_year>1986</release_year><description>t</description><type>MSX2</type><region>eu</region></info><MapperReadBackBits>largest</MapperReadBackBits><devices>'''+o+'''
+<PPI id="ppi"><io base="0xA8" num="4"/><sound><volume>16000</volume></sound><keyboard_type>int</keyboard_type><has_keypad>true</has_keypad><key_ghosting_sgc_protected>true</key_ghosting_sgc_protected><code_kana_locks>false</code_kana_locks><graph_locks>false</graph_locks></PPI>
+<VDP id="VDP"><io base="0x98" num="4" type="O"/><io base="0x98" num="2" type="I"/><version>V9938</version><vram>128</vram></VDP>
+<PSG id="PSG"><type>YM2149</type><io base="0xA0" num="4" type="IO"/><sound><volume>21000</volume></sound></PSG>
+<RTC id="Real time clock"><io base="0xB4" num="2" type="O"/><io base="0xB5" num="1" type="I"/><sramname>t.cmos</sramname></RTC></devices></msxconfig>'''
+def shell(com): # DC.COM, then echo typed keys instead of returning to DOS
+    b=bytearray(com);i=b.index(b'\x0e\x09\xcd\x05\x00\xc3\x00\x00');n=0x100+len(b)
+    b[i+5:i+8]=bytes([0xC3,n&255,n>>8]);b+=bytes([0xFB,0x0E,1,0xCD,5,0,0xC3,n&255,n>>8]);m=0x100+len(b)
+    assert b[:3]==b'\x3a\xcc\xfd';b[:3]=bytes([0xC3,m&255,m>>8])
+    return bytes(b)+bytes([0xED,0x7B,6,0,0x3A,0xCC,0xFD,0xC3,3,1]) # a shell sets its own stack
+def jr(b,at,to):b[at]=(to-at-1)&255
+INT=bytes.fromhex('F5DBA8F5E6FCD3A8CD3800F3F1D3A8F1FBC9')
+RDS=bytes.fromhex('C547DBA8F5E6FCD3A878CD0C0047F1D3A878C1C9')
+BDO=bytearray.fromhex('1A13FE24C84FDBA8F5E6FCD3A879D5FBCDA200D1F1D3A81800');jr(BDO,len(BDO)-1,0)
+STEPS=[ # wait, action
+ (12,'install'),(14,'scr start'),(0,'say A=1'),(2,'key 0x02'),(7,'scr swap1'),
+ (0,'say {5 A=22:SOUND 0,77}'),(3,'say {10 SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 GOTO 20}'),(3,'say RUN'),(5,'vdp two'),(0,'key 0x02'),
+ (7,'scr back1'),(0,'vdp one'),(0,'say {?"<";A;">"}'),(3,'scr one'),(0,'key 0x02'),(7,'vdp two2'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr two'),
+ (0,'key 0x02'),(7,'say A=7'),(2,'key 0x01'),(7,'say A=8'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr copied'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr kept'),
+ (0,'key 0x20'),(2,'say A=9'),(46,'say A=10'),(2,'key 0x20'),(1,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr auto'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
+SSTEPS=[(20,'scr start'),(0,'type one'),(2,'key 0x02'),(8,'scr two'),(0,'type second'),(2,'scr two2'),(0,'key 0x02'),(8,'type back'),(2,'scr one'),(0,'key 0x02'),(8,'scr two3'),(0,'fin')]
+DSTEPS=[(14,'type "\\r"'),(4,'say DC'),(8,'scr start'),(0,'say FIRST'),(3,'key 0x02'),(8,'scr two'),(0,'say SECOND'),(3,'say {DIR}'),(5,'scr dir2'),
+ (0,'say {COPY DC.COM NEW.COM}'),(8,'key 0x02'),(8,'scr one'),(0,'say {DIR}'),(5,'scr dir1'),(0,'say DC'),(5,'scr again'),(0,'fin')]
+TCL=r'''
+set renderer none
+set throttle off
+set mute on
+set fh [open "@LOG@" w]
+proc log {t} {global fh; puts $fh $t; flush $fh}
+proc wr {a l} {foreach b $l {debug write memory $a $b; incr a}}
+proc install {} {
+  global bp
+  set bp [debug set_bp 0xFDC2 {} doinstall]
+  type " "
+}
+proc doinstall {} {
+  global bp; debug remove_bp $bp
+  set a8 [debug read ioports 0xA8]; set pp [expr {$a8>>6}]
+  set ex [expr {[debug read memory [expr {0xFCC1+$pp}]]&128}]
+  set ff [expr {[debug read memory 0xFFFF]^255}]
+  log "BASIC: A8=[format %02X $a8] FFFF=[format %02X $ff] expanded=$ex DOSVER=[debug read memory 0xF313] MODE=[debug read memory 0xFAFC]"
+  if {$ex} {debug write memory 0xFFFF [expr {($ff>>6)*0x55}]}
+  debug write ioports 0xA8 [expr {$pp*0x55}]
+  wr 0xD000 {@INT@}; wr 0xD020 {@RDS@}; wr 0xD040 {@BDO@}
+  set e [list 0xF3 0x3E $ff]
+  if {$ex} {lappend e 0x32 0xFF 0xFF}
+  wr 0xD070 [concat $e 0x3E $a8 0xD3 0xA8 0xED 0x7B 0xB1 0xF6 0xFB 0xC3 0x9B 0x40]
+  wr 0 {0xC3 0x70 0xD0}; wr 5 {0xC3 0x40 0xD0}; wr 12 {0xC3 0x20 0xD0}; wr 56 {0xC3 0 0xD0}
+  wr 0x80 {0 13}; wr 0xF313 0
+  wr 0x100 {@COM@}
+  reg PC 0x100
+}
+proc scr {n} {log "=$n"; log [get_screen]; log "=end"}
+proc vdp {n} {log "=vdp$n [debug read {VDP regs} 0] [debug read {PSG regs} 0] [debug read VRAM 100] [debug read VRAM 20000] [debug read VRAM 65636] [debug read ioports 0xA8]"}
+proc say {t} {type "$t\r"}
+proc key {m} { # GRAPH, then the given key of row 6
+  keymatrixdown 6 4
+  after time 0.15 {keymatrixup 6 4}
+  after time 0.3 "keymatrixdown 6 $m"
+  after time 0.45 "keymatrixup 6 $m"
+}
+proc stop {} {
+  keymatrixdown 6 2; after time 0.1 {keymatrixdown 7 16}
+  after time 0.3 {keymatrixup 7 16; keymatrixup 6 2}
+}
+proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
+'''
+def run(it):
+    name,cfg=it;ram,sub,kb=cfg[:3];dos=cfg[4] if len(cfg)>4 else None
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
+        for f in os.listdir(roms):
+            if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(roms,f),d+'/share/systemroms/'+f)
+        open(d+'/share/machines/DCT.xml','w').write(xml(*cfg))
+        h=lambda b:' '.join(str(x) for x in b)
+        t=TCL.replace('@LOG@',d+'/log').replace('@INT@',h(INT)).replace('@RDS@',h(RDS)).replace('@BDO@',h(BDO)).replace('@COM@',h(com))
+        if dos:
+            os.mkdir(d+'/disk');t+='diska {%s/disk}\n'%d
+            if dos=='session':
+                for f in('MSXDOS.SYS','COMMAND.COM'):shutil.copyfile(os.path.join(os.environ['DOSDIR'],f),d+'/disk/'+f)
+            else:
+                shutil.copyfile(os.environ['DOSSYS'],d+'/disk/MSXDOS.SYS')
+                for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
+            open(d+'/disk/DC.COM','wb').write(com)
+        now=0
+        for w,a in {'session':DSTEPS,'shell':SSTEPS}.get(dos,STEPS):
+            now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
+        open(d+'/t.tcl','w').write(t)
+        try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
+        except subprocess.TimeoutExpired:err='timeout'
+        log=open(d+'/log').read() if os.path.exists(d+'/log') else ''
+    s={m[1]:m[2] for m in re.finditer(r'^=(\w+)\n(.*?)^=end',log,re.S|re.M)}
+    v={m[1]:m[2].split() for m in re.finditer(r'^=vdp(\w+) (.*)',log,re.M)}
+    if '-v' in sys.argv:print('#####',name,err[-600:]);print(re.sub(r'\n\s*(?=\n)','',log))
+    bad=[]
+    def want(c,t):
+        if not c:bad.append(t)
+    val=lambda n:(re.findall(r'<\s*(-?\d+)\s*>',s.get(n,'')) or [None])[-1]
+    want('=done' in log,'did not finish '+err[-300:])
+    sq=lambda n:re.sub(r'\s+','',s.get(n,''))
+    if dos=='shell':
+        last=lambda n:sq(n).split('<F1>')[-1]
+        want('version5.0' in sq('start'),'start message');want('version5.0' in sq('two') and last('two')=='','computer 2 starts')
+        for n,x in (('two2','second'),('one','oneback'),('two3','second')):want(last(n)==x,'%s: %r, not %r'%(n,last(n)[-40:],x))
+        return name,bad
+    if dos:
+        want('version5.0' in sq('start'),'start message');want('version5.0' in sq('two') and 'FIRST' not in sq('two'),'computer 2 starts')
+        want('SECOND' in sq('dir2') and 'COMMANDCOM' in sq('dir2'),'DIR on computer 2')
+        want('FIRST' in sq('one') and 'SECOND' not in sq('one'),'back to computer 1');want('NEWCOM' in sq('dir1'),'computer 1 sees the new file')
+        want('alreadyinstalled' in sq('again'),'second start refused');return name,bad
+    if kb==64:want('mapped RAM' in s.get('start',''),'no refusal message');want('=vars 201' in log,'hook installed');return name,bad
+    want('version5.0' in sq('start'),'start message');want('version5.0' in sq('swap1') and 'A=1' not in s.get('swap1',''),'computer 2 starts')
+    for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('auto','9'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
+    a,b,c=(v.get(k,['']*6) for k in('two','one','two2'))
+    want(a[0]=='6','screen 5 on computer 2');want(b[0]!='6','text screen on computer 1');want(c[:4]==a[:4],'screen 5, sound and picture restored: %s %s'%(a,c));want(b[1]!=a[1],'separate sound')
+    return name,bad
+if __name__=='__main__':
+    f=[a for a in sys.argv[1:] if a!='-v']
+    all_=dict(CASES)
+    if os.environ.get('DOSDIR'):all_.update(DOS)
+    if os.environ.get('DOSSYS'):
+        all_.update(SHELL);h={hashlib.sha1(open(os.path.join(roms,x),'rb').read()).hexdigest() for x in os.listdir(roms)}
+        if set(SONY)<=h:all_.update({'Sony BIOS, '+k:(*v,SONY) for k,v in SHELL.items()})
+    jobs=[(k,v) for k,v in all_.items() if not f or f[0] in k];n=0
+    with ThreadPoolExecutor(4) as ex:
+        for name,bad in ex.map(run,jobs):
+            n+=bool(bad);print('FAIL' if bad else 'ok  ',name,'; '.join(bad),flush=True)
+    sys.exit(bool(n))

@@ -22,8 +22,12 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 Not included yet: saving and loading a computer to a file (3.1 and 4.2).
 BASIC's `PLAY` overwrites the program, as it did with 1.x.
 
-Status: tested only on simulated slot layouts (`tools/test_slots.py`), not yet on
-an MSX emulator or a real machine.
+Tested in openMSX 22.0 with the Philips NMS 8250 and Sony HB-F900 BIOS, under
+MSX-DOS 1, with RAM in slots 3-1, 3-2, 3-3 and 2 (not expanded), and from BASIC with
+RAM in 3-0 and 1-2 as well. Not yet tested on a real machine, or with a Yamaha BIOS.
+
+Known limits: programs that hardcode a slot stay tied to that slot. For example,
+Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
 
 ## Authors
 
@@ -72,3 +76,5 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
 - `tools/test_slots.py`: runs version 5.0 on simulated memory layouts
+- `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
+  included, see the comment at the top of the file

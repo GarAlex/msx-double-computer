@@ -15,12 +15,13 @@ BAD={'64 KB mapper':((3,2),{3},64,{},'mapped RAM'),'RAM without mapper':((3,0),{
  'MSX-DOS 2':((3,2),{3},256,{'dos':0x22},'MSX-DOS 1'),'R with no second computer':((3,2),{3},128,{'tail':' R'},'No second')}
 
 class Machine:
+    hook=0
     def __init__(s,slot,exp,kb,o):
         s.p,s.s=slot;s.exp=exp;s.n=kb//16;s.o=o;R=random.Random(7);s.R=R
         s.seg=[bytearray(R.randbytes(16384)) for _ in range(s.n)]
         s.map=[3,2,1,0];s.a8=s.p*0x55;s.sub=[0]*4
         if s.p in exp:s.sub[s.p]=s.s*0x55
-        s.vram=bytearray(R.randbytes(131072));s.vr=[0]*64;s.latch=None;s.va=0;s.psg=bytearray(R.randbytes(16));s.pi=0;s.badw=0
+        s.vram=bytearray(R.randbytes(131072));s.vr=[0]*64;s.latch=None;s.va=0;s.psg=bytearray(R.randbytes(16));s.pi=0;s.badw=0;s.live=0
     def page(s,a):
         g=a>>14;p=s.a8>>2*g&3;q=s.sub[p]>>2*g&3 if p in s.exp else 0
         if (p,q)!=(s.p,s.s if s.p in s.exp else 0):return None
@@ -43,6 +44,8 @@ class Machine:
         return 255
     def vad(s):return (s.vr[14]&7)<<14|s.va
     def outp(s,p,v):
+        import z80
+        if z80.IFF and s.hook:s.live+=1
         if p==0xA8:s.a8=v
         elif p>=0xFC:s.map[p-0xFC]=v
         elif p==0xA0:s.pi=v&15
@@ -102,9 +105,10 @@ def run(a):
         rom=next(p for p in range(4) if p!=m.p);m.a8=m.p*0x50|rom*5
         if m.p in exp:m.sub[m.p]=(m.s*0x50)|(m.s+1&3)*5
     regs=lambda:(bytes(z80.r[:6]),z80.r[7],z80.SP,m.a8,list(m.sub))
-    def hook(addr,key,stop=0xEEEE):
-        z80.push(stop);z80.r[7]=key;z80.PC=addr
-        return go({stop,0})
+    def hook(addr,key,stop=0xEEEE,ei=1): # the BIOS calls H.KEYC with interrupts on, H.KEYI with them off
+        z80.push(stop);z80.r[7]=key;z80.PC=addr;z80.IFF=ei;m.hook=1
+        e=go({stop,0});m.hook=0
+        want(z80.IFF==ei or e!=stop,'interrupt state after hook');return e
     def state():return [bytes(x) for x in m.seg[:4]],bytes(m.vram[:vsz]),bytes(m.psg[:14])
     skip=set(range(0x3975,0x3AF5))|set(range(0x3B41,0x3B81))|set(range(0x2F00,0x3000)) # program, buffer, test stack
     def same(a,b,t):
@@ -130,9 +134,10 @@ def run(a):
     x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
     # auto copy: on, wait for the period to end, other computer must have it off
     hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
-    hook(0xFD9A,0);hook(0xFD9A,0);same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
+    hook(0xFD9A,0,ei=0);hook(0xFD9A,0,ei=0);same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),x[2]),'auto copy')
     want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(m[sy['COUNT']]|m[sy['COUNT']+1]<<8==1800,'auto period')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
+    want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')
     return name,'; '.join(err) or None
 

@@ -127,6 +127,9 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   be in MSX-DOS. There is no room for this in the resident part yet.
 - Or a separate MSX-DOS program for the other, sleeping computer: `DCFILE /SAVE NAME.DC`
   and `DCFILE /LOAD NAME.DC`
+- MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
+  too, so it needs at least 144 KB, in practice 256 KB
+- More than two computers, or several save slots, with a 512 KB mapper
 - Test on a Turbo-R
 
 ## Files

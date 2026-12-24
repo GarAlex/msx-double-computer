@@ -30,6 +30,7 @@ DEST		EQU	0F975h	;PROGRAM of every part: the PLAY queues
 LIMIT		EQU	0FAF5h	;first byte after the PLAY queues
 SLEEP		EQU	4	;mapper page 3 of the sleeping computer
 COPY		EQU	48	;requests, by key number: SHIFT, CTRL, F2
+COPYF		EQU	53	;F1, the same as SHIFT
 SWAP		EQU	49
 RETR		EQU	54
 SAVE		EQU	55	;F3

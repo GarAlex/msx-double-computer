@@ -180,10 +180,10 @@ PROGRAM:
 	JR	Z,ASK
 	CP	SWAP
 	JR	Z,ASK
-	LD	B,SWAP		;hide F2 to LASTK from the program, they would type
+	LD	B,SWAP		;hide F1 to LASTK from the program, they would type
 	CP	LASTK+1		; their text
 	JR	NC,OLDKEY
-	CP	RETR
+	CP	COPYF
 	JR	NC,ASK
 	JR	OLDKEY
 PASS:

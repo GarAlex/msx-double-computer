@@ -69,7 +69,7 @@ STEPS=[ # wait, action
  (0,'key 0x02'),(7,'say A=7'),(2,'key 0x01'),(7,'say A=8'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr copied'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr kept'),
  (0,'say A=10'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr other'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
 # save A=31, change it, retrieve, change it again, retrieve again; then the same from a program that never waits for a key
-RSTEPS=[(0,'say A=31'),(2,'key 0x01'),(7,'say A=32'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr1'),(0,'say A=33'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr2'),
+RSTEPS=[(0,'say A=31'),(2,'key 0x20'),(7,'say A=32'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr1'),(0,'say A=33'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr2'),
  (0,'say NEW'),(2,'say {10 A=41:SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 IF INKEY$<>"Z" THEN 20}'),(4,'say {30 A=A+1:LINE(0,0)-(255,211),3,BF}'),(5,'say {40 GOTO 40}'),(3,'say RUN'),(5,'key 0x01'),(1,'key 0x01'),(7,'vdp game1'),(0,'type Z'),(5,'vdp game2'),(0,'key 0x40'),(1,'key 0x40'),(7,'vdp game3'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr game'),(0,'fin')]
 # DCV: a program overwrote part 2 in video memory. The keys must do nothing, also twice, and BASIC must go on
 XSTEPS=[(12,'install'),(14,'say A=1'),(2,'debug write VRAM 0x1FA00 [expr {[debug read VRAM 0x1FA00]^1}]'),(0,'other')]+[x for k in(1,2,0x40) for x in((1,'key 0x%02X'%k),(1,'key 0x%02X'%k),(5,'other'))]+[(0,'say {?"<";A;">"}'),(3,'scr one'),(0,'fin')]

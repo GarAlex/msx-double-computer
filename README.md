@@ -18,7 +18,7 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - lives in normal RAM at F975h, like 1.10, so no network module is needed
 - with 128 KB of mapped RAM, it swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
-- swap: GRAPH then CTRL; copy: GRAPH then SHIFT
+- swap: GRAPH then CTRL; copy: GRAPH then F1, or SHIFT as in the old versions
 - retrieve: GRAPH then F2, new in 5.4 and V 0.6, see "Save slot"
 - save to disk: GRAPH then F3; load: GRAPH then F4, only if DC was started with a
   file name, see "Save and load on disk"
@@ -60,8 +60,8 @@ a new part and one more line in `tools/build.py`. If it needs a check that does 
 goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
 machines with less than 128 KB of video memory.
 
-Free bytes in the resident program: 202 in part 1 and 67 in part 2 without disk keys, 1 and
-8 with them. Auto copy (GRAPH then F1, from 3.1) was removed in 6.0 to make this room: it waited
+Free bytes in the resident program: 202 in part 1 and 61 in part 2 without disk keys, 1 and
+2 with them. Auto copy (from 3.1, it was on GRAPH then F1) was removed in 6.0 to make this room: it waited
 for a key, so it did nothing in most games, and it overwrote the other computer. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
 more memory without disk keys, but there is room for other functions.
 
@@ -69,7 +69,7 @@ more memory without disk keys, but there is room for other functions.
 
 | Keys | From | To |
 |---|---|---|
-| GRAPH then SHIFT, copy | this computer | second computer |
+| GRAPH then F1 or SHIFT, copy | this computer | second computer |
 | GRAPH then F2, retrieve | second computer | **this computer** |
 | GRAPH then F3, save | second computer | disk |
 | GRAPH then F4, load | disk | second computer |
@@ -77,7 +77,7 @@ more memory without disk keys, but there is room for other functions.
 
 ### Save slot
 
-Copy (GRAPH then SHIFT) puts this computer into the other one. Retrieve (GRAPH then F2)
+Copy (GRAPH then F1) puts this computer into the other one. Retrieve (GRAPH then F2)
 brings it back and keeps the copy, so it can be repeated. Useful in difficult games: copy
 before the hard part, retrieve after a mistake. Most games never wait for a key in the
 BIOS, so press the keys twice there. Retrieve replaces this computer with whatever is in
@@ -96,7 +96,7 @@ add the disk keys or change the file:
 | GRAPH then F3 | saves the second (sleeping) computer to the file |
 | GRAPH then F4 | loads the file into the second (sleeping) computer |
 
-This computer is not changed by either, so to save a game: GRAPH, SHIFT copies it to the
+This computer is not changed by either, so to save a game: GRAPH, F1 copies it to the
 other computer, GRAPH, F3 saves that. Another day: start DC with the same file name, GRAPH,
 F4 loads it, GRAPH, F2 or GRAPH, CTRL brings you back into the game. In a program that
 never waits for a key, press each pair twice.

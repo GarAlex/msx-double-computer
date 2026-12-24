@@ -117,7 +117,7 @@ SETDISK:
 
 MESS:
 	DB	'SWAP with second      <GRAPH><CTRL>',0Dh,0Ah
-	DB	'COPY to second        <GRAPH><SHIFT>',0Dh,0Ah
+	DB	'COPY to second        <GRAPH><F1>',0Dh,0Ah
 	DB	'RETRIEVE from second  <GRAPH><F2>',0Dh,0Ah
 	DB	'The second is in video memory.',0Dh,0Ah,'$'
 
@@ -139,10 +139,13 @@ PROGRAM:
 	JR	Z,ASK
 	CP	SWAP
 	JR	Z,ASK
-	LD	B,SWAP		;hide F2 from the program, it would type
-	CP	RETR		; its text
+	LD	B,SWAP		;hide F1 and F2 from the program, they would type
+	CP	RETR		; their text
 	JR	Z,ASK
-	JR	OLDKEY
+	CP	COPYF
+	JR	NZ,OLDKEY
+	LD	A,COPY
+	JR	ASK
 PASS:
 	LD	A,B
 OLDKEY:

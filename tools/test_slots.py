@@ -163,8 +163,10 @@ def run(a):
     x=state();hook(K,50);hook(K,49);poke(0xF3F8,0xF1);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,state(),'busy program is left alone');poke(0xF3F8,0xF0);ready();req(49);same(x,state(),'waiting request is done later')
     # other keys do nothing
     x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
-    # F1 belongs to the program, and nothing is copied without a request
-    hook(K,50);want(hook(K,53)==0xEEEE and z80.r[7]==53,'F1 goes to the program');dirty(7);x=state();k=other()
+    # F1 copies too, waiting or at once, and is hidden from the program. F5 is not ours. Nothing is copied without a request
+    dirty(4);x=state();hook(K,50);want(hook(K,53)==0xEEEE and z80.r[7]==49,'F1 is hidden from the program');same(x,state(),'F1 waits');m.sus=0;ready();same(x,state(),'F1 keeps this computer')
+    dirty(6);y=state();now(49);same(x,state(),'F1 copies');now(49);same(y,state(),'swap back after F1');now(53);now(49);same(y,state(),'F1 twice copies at once')
+    hook(K,50);want(hook(K,57)==0xEEEE and z80.r[7]==57,'F5 goes to the program');dirty(7);x=state();k=other()
     hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(1900)];same(x,state(),'no copy without a request');want(other()==k,'no copy without a request: other computer');intact('swap and copy')
     # retrieve: this computer becomes the other one, which stays as it is, also the second time
     dirty(3);good=state();now(48);same(good,state(),'save');kept=other()

@@ -38,6 +38,7 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 | `DC` | two computers. With 128 KB of mapped RAM in RAM, else in video memory |
 | `DC GAME.DC` | the same with disk keys, needs 128 KB of mapped RAM |
 | `DC R`, `DC R GAME.DC` | keeps the second computer after a restart, needs 128 KB of mapped RAM |
+| `DC GAME.DC F` | loads the file even if it is from another machine |
 
 Disk keys can also be added later: `DC GAME.DC` when `DC` is running. The second computer
 stays as it is. To remove them, restart and use `DC R`. `V` can be added to any of these.
@@ -105,8 +106,12 @@ never waits for a key, press each pair twice.
 - A file works only on the machine that made it, or one just like it. It is an image of the
   whole computer, with the slots and ROM addresses of that machine in its memory. The file
   has a checksum of the machine: its slots, the main ROM and the disk ROM. On another
-  machine DC says "This file is from another machine" and does not load it. The checksum has
+  machine DC says "File is from another machine" and does not load it. The checksum has
   8 bits, so about 1 machine in 256 is not noticed.
+- `F` skips that check: `DC NAME.EXT F`. Use it for a compatible machine, or to look at a
+  file from another one. A computer from a machine that is too different can crash when you
+  swap to it. The file must still be from the same version, with the same `V` setting and
+  with the RAM in the same slot.
 - A cartridge that changes the slots, such as a slot expander or another disk drive, counts
   as another machine, so use the file with the same cartridges.
 

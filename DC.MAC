@@ -5,6 +5,7 @@
 ;			now, and when it has them, change the file
 ;	R		keep the sleeping computer that is in memory
 ;	V		16 KB of video memory for each computer
+;	F		load the file even if it is from another machine
 
 RDY_HOOK	EQU	0FF07h	;H.READ, before BASIC prints Ok
 DOSVER		EQU	0F313h	;0 = MSX-DOS 1
@@ -51,11 +52,7 @@ LK1:
 	LD	(V_UP),A
 	LD	(V_REST),A
 	DI
-	LD	A,SLEEP
-	OUT	(0FEh),A
-	LD	HL,(DEST-4000h)
-	LD	A,1
-	OUT	(0FEh),A
+	CALL	GETID
 	EI
 	LD	(V_OLD),HL
 	LD	A,L
@@ -218,19 +215,21 @@ NOTV:
 	OR	A
 	JR	Z,KEEPIT
 	LD	HL,(V_OLD)
-	LD	DE,(H_ID)
-	OR	A
-	SBC	HL,DE
+	LD	A,(H_ID)	;only the version: the rest may be from a file
+	CP	L
 	JP	Z,NEWFILE
-	INC	HL		;the same without disk keys?
-	LD	A,H
-	OR	L
+	DEC	A		;the same without disk keys?
+	CP	L
 	LD	DE,E_VERS
 	JP	NZ,FAIL
 KEEPIT:
 	LD	A,(V_REST)
 	OR	A
 	JR	Z,INST
+	DI
+	CALL	GETID
+	LD	A,H
+	LD	(H_ID+1),A
 	CALL	H_CHK
 	EI
 	LD	DE,E_REST
@@ -283,8 +282,18 @@ SETM:
 	LD	(MODE),A
 	LD	A,(V_REST)
 	OR	A
+	JR	NZ,DONE
 	LD	A,COPY
-	CALL	Z,DOIT		;computer 2 starts from here too
+	CALL	DOIT		;computer 2 starts from here too
+	LD	A,(V_FILE)	;but the file is not its business: with old disk values
+	OR	A		;from a loaded file it would write to it
+	JR	Z,DONE
+	DI
+	LD	A,SLEEP+3	;its page 0
+	OUT	(0FEh),A
+	XOR	A
+	LD	(V_FILE+8000h),A
+	CALL	PAGE1
 DONE:
 	LD	A,(V_FILE)
 	OR	A
@@ -303,10 +312,13 @@ NEWFILE:
 	CALL	SETFILE
 	EI
 	LD	DE,M_FILE
-	JR	PRINT
 
+; Message DE and a new line
 FAIL:
 	EI
+	LD	C,9
+	CALL	5
+	LD	DE,CRLF
 PRINT:
 	LD	C,9
 	CALL	5
@@ -314,6 +326,11 @@ PRINT:
 
 SETFILE:
 	CALL	H_DISK
+	LD	HL,(H_ID)	;the sleeping computer gets the ID of the file
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	(DEST-4000h),HL
+	CALL	PAGE1
 	LD	A,(V_NEW)	;a new file must not stay empty
 	OR	A
 	RET	Z
@@ -368,13 +385,23 @@ MENU:	DB	0FBh,21h,0,0,22h,09h,0FFh,0CDh
 NEXT:	DW	0
 
 ; A saved computer has the addresses and slots of its machine in memory, so it cannot run
-; on another one. Put a checksum of the machine into the ID: the slot map, every 16th
+; on another one. Put the RAM slots into the ID, and a checksum: the slot map, every 16th
 ; byte of the main ROM, and of the disk ROM up to its registers.
 MACHINE:
-	LD	A,(V_PRIM)
-	CALL	ADDSUM
-	LD	A,(V_SEC)
-	CALL	ADDSUM
+	LD	HL,V_PRIM
+	LD	A,(HL)
+	AND	0C0h
+	LD	B,A
+	INC	HL
+	LD	A,(HL)		;V_SEC
+	AND	30h
+	OR	B
+	RRCA
+	RRCA
+	RRCA
+	LD	HL,H_ID
+	OR	(HL)
+	LD	(HL),A
 	LD	A,(SUBSLT)
 	CALL	ADDSUM
 	LD	A,(DSKSLT)
@@ -396,27 +423,26 @@ MA1:
 	CALL	ROMSUM
 	LD	A,(SUM)
 	LD	(H_ID+1),A
+	LD	(V_MACH),A
 	EI
 	RET
 
 ; Slot A, from HL to B*256
 ROMSUM:
-	PUSH	AF
+	LD	(RS1+1),A
+RS1:
+	LD	A,0
 	PUSH	BC
 	PUSH	HL
 	CALL	RDSLT
 	CALL	ADDSUM
 	POP	HL
+	POP	BC
 	LD	DE,16
 	ADD	HL,DE
-	POP	BC
 	LD	A,H
 	CP	B
-	JR	Z,RS1
-	POP	AF
-	JR	ROMSUM
-RS1:
-	POP	AF
+	JR	NZ,RS1
 	RET
 ADDSUM:
 	PUSH	HL
@@ -427,6 +453,16 @@ ADDSUM:
 	POP	HL
 	RET
 SUM:	DB	0
+
+; HL = ID of the sleeping computer. Interrupts are off
+GETID:
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,(DEST-4000h)
+PAGE1:
+	LD	A,1
+	OUT	(0FEh),A
+	RET
 
 ; Copy bits 6-7 of A to every page of the slot register value
 SPREAD:
@@ -443,7 +479,7 @@ SPREAD:
 	OR	C
 	RET
 
-; R = keep the second computer, V = 16 KB of VRAM each. A word with any other letter
+; R = keep the second computer, V = 16 KB of VRAM each, F = any machine. A word with any other letter
 ; is the file name; DOS has put words 1 and 2 at 5Ch and 6Ch.
 OPTIONS:
 	LD	HL,80h
@@ -462,9 +498,7 @@ OP1:
 	JR	OP1
 OP2:
 	INC	C
-	LD	DE,0		;D: R, E: V
-	XOR	A
-	LD	(V_WORD),A
+	LD	D,0		;letters found: 1 = R, 2 = V, 4 = F, 8 = any other
 OP3:
 	LD	A,B
 	OR	A
@@ -477,29 +511,35 @@ OP3:
 	CP	'/'
 	JR	Z,OP3
 	AND	0DFh
+	LD	E,1
 	CP	'R'
-	JR	NZ,OP4
+	JR	Z,OP4
+	INC	E
+	CP	'V'
+	JR	Z,OP4
+	LD	E,4
+	CP	'F'
+	JR	Z,OP4
+	LD	E,8
+OP4:
+	LD	A,D
+	OR	E
 	LD	D,A
 	JR	OP3
-OP4:
-	CP	'V'
-	JR	NZ,OP5
-	LD	E,A
-	JR	OP3
-OP5:
-	LD	(V_WORD),A
-	JR	OP3
 OP6:
-	LD	A,(V_WORD)
-	OR	A
-	JR	NZ,OP8
 	LD	A,D
-	OR	A
-	JR	Z,OP7
+	CP	8
+	JR	NC,OP8
+	RRCA
+	JR	NC,OP7
 	LD	(V_REST),A
 OP7:
-	LD	A,E
-	OR	A
+	BIT	2,D
+	JR	Z,OP7F
+	LD	A,D
+	LD	(V_FORCE),A
+OP7F:
+	BIT	1,D
 	JR	Z,OP1
 	XOR	A
 	LD	(V_BANK),A
@@ -575,13 +615,24 @@ FI3:
 	LD	HL,(SIG)
 	LD	BC,(H_ID)
 	LD	A,L
-	CP	C
-	LD	DE,E_FILE
-	JP	NZ,FAIL
-	LD	A,H
-	CP	B
+	XOR	C
 	LD	DE,E_MACH
+	JR	Z,FI4
+	AND	0E1h
+	JR	Z,FI5		;other RAM slots: not even with F, DC is in the file too
+	LD	DE,E_FILE
+FI5:
+	JP	FAIL
+FI4:
+	LD	A,(V_FORCE)
+	OR	A
+	LD	A,H
+	JR	NZ,FORCED
+	LD	HL,V_MACH
+	CP	(HL)
 	JP	NZ,FAIL
+FORCED:
+	LD	(H_ID+1),A
 	JR	PLACE
 MAKE:
 	LD	DE,FCB
@@ -599,6 +650,8 @@ MAKE:
 	LD	(FCB+14),HL
 	CALL	WRITE1
 	CALL	ATSIG
+	LD	A,(V_MACH)
+	LD	(H_ID+1),A
 	LD	HL,(H_ID)
 	LD	(SIG),HL
 	LD	HL,2
@@ -728,37 +781,38 @@ UNDO:
 	JP	FAIL
 
 E_TWICE:
-	DB	'Double computer is already installed',0Dh,0Ah,'$'
+	DB	'DC is already installed','$'
 E_DOS2:
-	DB	'Start from MSX-DOS 1',0Dh,0Ah,'$'
+	DB	'Start from MSX-DOS 1','$'
 E_MSX2:
-	DB	'For MSX-2 only',0Dh,0Ah,'$'
+	DB	'For MSX-2 only','$'
 E_VRAM:
-	DB	'128 KB of video memory is needed',0Dh,0Ah,'$'
+	DB	'128 KB of video memory is needed','$'
 E_RAM:
-	DB	'64 KB of RAM in one slot is needed',0Dh,0Ah,'$'
+	DB	'64 KB of RAM in one slot is needed','$'
 E_MAP:
-	DB	'R and disk keys need DC and 128 KB of mapped RAM in one slot',0Dh,0Ah,'$'
+	DB	'R and disk keys need DC and 128 KB of mapped RAM in one slot','$'
 E_VERS:
-	DB	'Another version is installed',0Dh,0Ah,'$'
+	DB	'Another version is installed','$'
 E_FILE:
-	DB	'This file is not from this version',0Dh,0Ah,'$'
+	DB	'File is not from this version','$'
 E_MACH:
-	DB	'This file is from another machine',0Dh,0Ah,'$'
+	DB	'File is from another machine','$'
 E_FULL:
-	DB	'128 KB of free space is needed on the disk',0Dh,0Ah,'$'
+	DB	'128 KB of free space is needed','$'
 E_FRAG:
-	DB	'The free space is not in one piece, use another disk',0Dh,0Ah,'$'
+	DB	'Free space is not in one piece','$'
 E_DISK:
-	DB	'Cannot use this drive',0Dh,0Ah,'$'
+	DB	'Cannot use this drive','$'
 M_FILE:
-	DB	'File is set',0Dh,0Ah,'$'
+	DB	'File is set','$'
 E_REST:
-	DB	'No second computer to keep',0Dh,0Ah,'$'
+	DB	'No second computer to keep','$'
 TITLE:
 	DB	' Double computer     version 6.0',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
-	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah,0Dh,0Ah,'$'
+	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah
+CRLF:	DB	0Dh,0Ah,'$'
 
 PARTS	EQU	$		;the parts follow here
 

@@ -46,7 +46,15 @@ def run(name,machine,disk,steps,opt=''):
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(t.roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(t.roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write({'ax':t.arabic,'phil':lambda:t.xml('3-2','3-0',128,'3-3'),'slot2':lambda:t.xml('2','3-0',256,'3-1'),'sony':lambda:t.xml('3-2','3-0',128,'3-3',bios=t.SONY)}[machine]())
+        twin=t.BIOS
+        if machine=='twin':
+            import hashlib
+            for f in os.listdir(d+'/share/systemroms'):
+                b=bytearray(read(d+'/share/systemroms/'+f))
+                if hashlib.sha1(b).hexdigest()==t.BIOS:
+                    a=((b[4]|b[5]<<8)+0x7E*8+15)&~15;b[a]^=0x10;twin=hashlib.sha1(b).hexdigest();open(d+'/share/systemroms/twin.rom','wb').write(b);break
+            assert twin!=t.BIOS
+        open(d+'/share/machines/DCT.xml','w').write({'ax':t.arabic,'phil':lambda:t.xml('3-2','3-0',128,'3-3'),'slot2':lambda:t.xml('2','3-0',256,'3-1'),'twin':lambda:t.xml('3-2','3-0',128,'3-3',bios=(twin,t.SUB)),'sony':lambda:t.xml('3-2','3-0',128,'3-3',bios=t.SONY)}[machine]())
         open(d+'/a.dsk','wb').write(disk);open(d+'/b.dsk','wb').write(image([('OTHER.TXT',bytes(range(256))*2000)],boot=False));open(d+'/c.dsk','wb').write(disk);os.chmod(d+'/c.dsk',0o444)
         h=lambda b:' '.join(str(x) for x in b)
         s=(t.TCL.replace('@INT@','').replace('@RDS@','').replace('@BDO@','').replace('@COM@','')+TCL).replace('@LOG@',d+'/log').replace('@D@',d)+'diska "%s/a.dsk"\n'%d
@@ -162,21 +170,43 @@ def version(a): # a file of another version, or made with the V option: refused,
     if o['end.dsk']!=disk:bad.append('the disk was changed')
     return name,bad
 def moved(a): # a file made on one machine is refused on another one, and still works on the first
-    name,machine,others=a;bad=[]
+    name,machine,others,opt=a if len(a)==4 else (*a,'');bad=[]
     err,log,o,s=run(name,machine,image(files()),[(5,'say {DC GAME.DC}'),(30,'scr start'),(0,'sleep end'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
     disk=o['end.dsk'];f=find(disk,'GAME.DC')
-    if not f or f[1][0x13975]!=0x63:return name,['no file']
+    if not f or f[1][0x13975]&0xE1!=0x21:return name,['no file']
     for m in (machine,*others):
-        err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC}'),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
+        err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC%s}'%opt),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
         if '=done' not in log:bad.append(m+' did not finish '+err[-300:]);continue
         if x!=(m!=machine) or (m==machine)!=('version6.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
         if o['end.dsk']!=disk:bad.append(m+': the disk was changed')
     return name,bad
+def forced(a): # F: a file from another machine is loaded and saved, keeps its own ID, and other files can follow
+    name,maker,machine,swap=a;bad=[]
+    def want(c,x):
+        if not c:bad.append(x)
+    err,log,o,s=run(name,maker,image(files()),[(5,'say {ECHO1}'),(3,'say {DC GAME.DC}'),(30,'sleep end'),(0,'fin')])
+    disk=o.get('end.dsk',b'');f=find(disk,'GAME.DC')
+    if not f:return name,['no file '+err[-300:]]
+    G=lambda n,x='GAME.DC':(find(o[n+'.dsk'],x) or (0,b''))[1]
+    for first,cmd in (('','DC GAME.DC F'),('DC','DC F GAME.DC')):
+        st=([(5,'say DC'),(12,'say {%s}'%cmd)] if first else [(5,'say {%s}'%cmd)])+[(12,'scr start'),(0,'sleep inst'),(0,LOAD),(30,'sleep load')]
+        if swap:st+=[(0,SWAPK),(9,'say {DIR GAME.DC}'),(9,'scr other'),(0,'sleep swap'),(0,SWAPK),(9,'say VER'),(5,'scr own')]
+        st+=[(0,COPYK),(9,SAVE),(30,'sleep save'),(0,LOAD),(30,'sleep again'),(0,'say {DC NEW.DC}'),(30,'scr new'),(0,'sleep new'),(0,'say {DC GAME.DC}'),(12,'scr refused'),(0,'fin')]
+        err,log,o,s=run(name,machine,disk,st);w=cmd+(' after DC' if first else '')+': '
+        if '=done' not in log:bad.append(w+'did not finish '+err[-300:]);continue
+        want('anothermachine' not in sq(s.get('start')),w+'refused');want(o['inst.dsk']==disk,w+'the file was changed at the start')
+        want(same(o['load.mem'],f[1]) and o['load.dsk']==disk,w+'load')
+        if swap:want(o['swap.dsk']==disk,w+'the loaded computer wrote to the file')
+        if swap:want('GAMEDC' in sq(s.get('other')),w+'the loaded computer does not run');want('VER' in sq(s.get('own')),w+'own computer after the swap')
+        want(same(G('save'),o['save.mem']) and G('save')!=f[1],w+'save');want(G('save')[0x13975:0x13977]==f[1][0x13975:0x13977],w+'the ID of the file changed')
+        want(same(o['again.mem'],G('save')),w+'load after save')
+        want(same(G('new','NEW.DC'),o['new.mem']) and G('new','NEW.DC')[0x13976:0x13977]!=f[1][0x13976:0x13977],w+'new file');want('anothermachine' in sq(s.get('refused')).split('DCGAME.DC')[-1],w+'accepted without F')
+    return name,bad
 if __name__=='__main__':
     flt=[x for x in sys.argv[1:] if x!='-v'];ax=os.path.exists(os.path.join(t.roms,'ax350ii_arabic.rom'));used=sum((len(b)+1023)//1024 for n,b in files())
     J=[(full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
-     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(moved,('File from another machine','phil',['sony','slot2']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
+     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(forced,('F: almost the same machine','phil','twin',True)),(forced,('F: other machine, same slots','phil','sony',False)),(moved,('F: other slots','phil',['slot2'],' F')),(moved,('File from another machine','phil',['sony','slot2','twin']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
      (refuse,('Fragmented disk','phil',range(60,714,60),'not in one piece')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
     if ax:J+=[(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0

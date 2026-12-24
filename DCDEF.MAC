@@ -43,8 +43,9 @@ H_LEN		EQU	PART	;length of the whole part
 H_FLAG		EQU	PART+2
 F_MAP		EQU	1	;needs 128 KB of mapped RAM and can keep a computer (R)
 F_DISK		EQU	2	;has disk keys
-H_ID		EQU	PART+3	;ID in memory and in files: version, + 80h with V, + 1 with
-				; disk keys; then the machine, see MACHINE in DC.MAC
+H_ID		EQU	PART+3	;ID in memory and in files. Low byte: 80h = V, 60h = version,
+				; 1Eh = slots of the RAM, 1 = disk keys. High byte: checksum
+				; of the machine, or with F of the one that made the file
 H_CHK		EQU	PART+5	;is there a sleeping computer to keep? Z = yes
 H_INST		EQU	PART+8	;copy the resident code to its place, interrupts are off
 H_DISK		EQU	PART+11	;put the disk values into the resident code
@@ -70,7 +71,6 @@ V_UP		EQU	INFO+6	;Double computer is running already
 V_OLD		EQU	INFO+7	;its ID
 V_FILE		EQU	INFO+9	;5Ch or 6Ch: where DOS put the file name
 V_NEW		EQU	INFO+10	;the file was made now
-V_WORD		EQU	INFO+11
 V_DSLOT		EQU	INFO+12	;disk ROM, its drive, and the place of the file
 V_DRV		EQU	INFO+13
 V_MEDIA		EQU	INFO+14
@@ -78,5 +78,7 @@ V_START		EQU	INFO+15
 V_SPC		EQU	INFO+17
 SIG		EQU	INFO+18
 FCB		EQU	INFO+20
+V_FORCE		EQU	INFO+57	;F: take a file from another machine
+V_MACH		EQU	INFO+58	;checksum of this machine
 SAVED		EQU	INFO+60
 L_INFO		EQU	68

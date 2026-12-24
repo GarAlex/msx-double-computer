@@ -210,6 +210,9 @@ TAKE:
 	LD	HL,H_ID
 	SET	7,(HL)
 NOTV:
+	LD	A,(H_FLAG)
+	AND	F_MAP
+	CALL	NZ,MACHINE
 
 	LD	A,(V_UP)
 	OR	A
@@ -364,6 +367,67 @@ L_BEGIN	EQU	$-BEGIN
 MENU:	DB	0FBh,21h,0,0,22h,09h,0FFh,0CDh
 NEXT:	DW	0
 
+; A saved computer has the addresses and slots of its machine in memory, so it cannot run
+; on another one. Put a checksum of the machine into the ID: the slot map, every 16th
+; byte of the main ROM, and of the disk ROM up to its registers.
+MACHINE:
+	LD	A,(V_PRIM)
+	CALL	ADDSUM
+	LD	A,(V_SEC)
+	CALL	ADDSUM
+	LD	A,(SUBSLT)
+	CALL	ADDSUM
+	LD	A,(DSKSLT)
+	CALL	ADDSUM
+	LD	HL,EXPTBL
+	LD	B,4
+MA1:
+	LD	A,(HL)
+	CALL	ADDSUM
+	INC	HL
+	DJNZ	MA1
+	LD	A,(EXPTBL)
+	LD	HL,0
+	LD	B,80h
+	CALL	ROMSUM
+	LD	A,(DSKSLT)
+	LD	HL,4000h
+	LD	B,7Fh
+	CALL	ROMSUM
+	LD	A,(SUM)
+	LD	(H_ID+1),A
+	EI
+	RET
+
+; Slot A, from HL to B*256
+ROMSUM:
+	PUSH	AF
+	PUSH	BC
+	PUSH	HL
+	CALL	RDSLT
+	CALL	ADDSUM
+	POP	HL
+	LD	DE,16
+	ADD	HL,DE
+	POP	BC
+	LD	A,H
+	CP	B
+	JR	Z,RS1
+	POP	AF
+	JR	ROMSUM
+RS1:
+	POP	AF
+	RET
+ADDSUM:
+	PUSH	HL
+	LD	HL,SUM
+	RLC	(HL)
+	ADD	A,(HL)
+	LD	(HL),A
+	POP	HL
+	RET
+SUM:	DB	0
+
 ; Copy bits 6-7 of A to every page of the slot register value
 SPREAD:
 	AND	0C0h
@@ -509,10 +573,14 @@ FI3:
 	LD	C,27h
 	CALL	5
 	LD	HL,(SIG)
-	LD	DE,(H_ID)
-	OR	A
-	SBC	HL,DE
+	LD	BC,(H_ID)
+	LD	A,L
+	CP	C
 	LD	DE,E_FILE
+	JP	NZ,FAIL
+	LD	A,H
+	CP	B
+	LD	DE,E_MACH
 	JP	NZ,FAIL
 	JR	PLACE
 MAKE:
@@ -662,7 +730,7 @@ UNDO:
 E_TWICE:
 	DB	'Double computer is already installed',0Dh,0Ah,'$'
 E_DOS2:
-	DB	'Please start from MSX-DOS 1',0Dh,0Ah,'$'
+	DB	'Start from MSX-DOS 1',0Dh,0Ah,'$'
 E_MSX2:
 	DB	'For MSX-2 only',0Dh,0Ah,'$'
 E_VRAM:
@@ -674,7 +742,9 @@ E_MAP:
 E_VERS:
 	DB	'Another version is installed',0Dh,0Ah,'$'
 E_FILE:
-	DB	'This file is not from this version of Double computer',0Dh,0Ah,'$'
+	DB	'This file is not from this version',0Dh,0Ah,'$'
+E_MACH:
+	DB	'This file is from another machine',0Dh,0Ah,'$'
 E_FULL:
 	DB	'128 KB of free space is needed on the disk',0Dh,0Ah,'$'
 E_FRAG:
@@ -684,7 +754,7 @@ E_DISK:
 M_FILE:
 	DB	'File is set',0Dh,0Ah,'$'
 E_REST:
-	DB	'No second computer to keep, start without R',0Dh,0Ah,'$'
+	DB	'No second computer to keep',0Dh,0Ah,'$'
 TITLE:
 	DB	' Double computer     version 6.0',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah

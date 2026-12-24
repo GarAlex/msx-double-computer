@@ -18,6 +18,8 @@ SCR_HOOK	EQU	0FFC0h	;H.SCRE, start of the SCREEN statement
 GETBYT		EQU	521Ch	;BASIC: A = value of the expression at HL
 FCERR		EQU	475Ah	;BASIC: Illegal function call
 MODE		EQU	0FAFCh	;bits 1-2: VRAM size
+SUBSLT		EQU	0FAF8h	;slot of the sub ROM
+DSKSLT		EQU	0F348h	;slot of the disk ROM that runs MSX-DOS
 EXPTBL		EQU	0FCC1h	;main ROM slot, expanded slot flags
 RDSLT		EQU	000Ch
 ENASLT		EQU	0024h
@@ -41,7 +43,8 @@ H_LEN		EQU	PART	;length of the whole part
 H_FLAG		EQU	PART+2
 F_MAP		EQU	1	;needs 128 KB of mapped RAM and can keep a computer (R)
 F_DISK		EQU	2	;has disk keys
-H_ID		EQU	PART+3	;ID in memory and in files, + 80h with V; + 1 with disk keys
+H_ID		EQU	PART+3	;ID in memory and in files: version, + 80h with V, + 1 with
+				; disk keys; then the machine, see MACHINE in DC.MAC
 H_CHK		EQU	PART+5	;is there a sleeping computer to keep? Z = yes
 H_INST		EQU	PART+8	;copy the resident code to its place, interrupts are off
 H_DISK		EQU	PART+11	;put the disk values into the resident code

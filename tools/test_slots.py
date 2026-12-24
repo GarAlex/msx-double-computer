@@ -80,8 +80,8 @@ def run(a):
             limit-=1;pc=z80.PC
             if pc in stop:return pc
             if pc==0xC and m.a8&3==m.p:
-                assert z80.r[7]==(128 if 0 in exp else 0) and z80.pair(2,None)==0x2D
-                z80.r[7]=o.get('rom',1);z80.PC=z80.pop();continue
+                a=z80.pair(2,None);assert z80.r[7]==(128 if 0 in exp else 0) or 0x4000<=a<0x7F00
+                z80.r[7]=o.get('rom',1) if a==0x2D else a*167>>4&255;z80.PC=z80.pop();continue
             if pc==0xF006:
                 assert z80.r[1]==9;d=z80.pair(1,None)
                 while m[d]!=36:out.append(chr(m[d]));d+=1

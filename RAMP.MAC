@@ -3,7 +3,7 @@
 	INCLUDE	DCDEF.MAC
 
 FLAGS	EQU	F_MAP
-IDWORD	EQU	4460h	;'D', 60h: version, E0h with V
+IDWORD	EQU	62h	;version, E2h with V. The loader puts the machine above it
 LASTK	EQU	RETR	;last hotkey
 ONDISK	EQU	RESTO	;never used, but RAMD needs the same addresses
 

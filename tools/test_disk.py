@@ -46,7 +46,7 @@ def run(name,machine,disk,steps,opt=''):
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(t.roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(t.roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write({'ax':t.arabic,'phil':lambda:t.xml('3-2','3-0',128,'3-3'),'slot2':lambda:t.xml('2','3-0',256,'3-1')}[machine]())
+        open(d+'/share/machines/DCT.xml','w').write({'ax':t.arabic,'phil':lambda:t.xml('3-2','3-0',128,'3-3'),'slot2':lambda:t.xml('2','3-0',256,'3-1'),'sony':lambda:t.xml('3-2','3-0',128,'3-3',bios=t.SONY)}[machine]())
         open(d+'/a.dsk','wb').write(disk);open(d+'/b.dsk','wb').write(image([('OTHER.TXT',bytes(range(256))*2000)],boot=False));open(d+'/c.dsk','wb').write(disk);os.chmod(d+'/c.dsk',0o444)
         h=lambda b:' '.join(str(x) for x in b)
         s=(t.TCL.replace('@INT@','').replace('@RDS@','').replace('@BDO@','').replace('@COM@','')+TCL).replace('@LOG@',d+'/log').replace('@D@',d)+'diska "%s/a.dsk"\n'%d
@@ -161,12 +161,24 @@ def version(a): # a file of another version, or made with the V option: refused,
     if 'notfromthisversion' not in sq(s.get('start')) or 'notfromthisversion' not in sq(s.get('later')).split('V.DC')[-1]:bad.append('message')
     if o['end.dsk']!=disk:bad.append('the disk was changed')
     return name,bad
+def moved(a): # a file made on one machine is refused on another one, and still works on the first
+    name,machine,others=a;bad=[]
+    err,log,o,s=run(name,machine,image(files()),[(5,'say {DC GAME.DC}'),(30,'scr start'),(0,'sleep end'),(0,'fin')])
+    if '=done' not in log:return name,['did not finish '+err[-300:]]
+    disk=o['end.dsk'];f=find(disk,'GAME.DC')
+    if not f or f[1][0x13975]!=0x63:return name,['no file']
+    for m in (machine,*others):
+        err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC}'),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
+        if '=done' not in log:bad.append(m+' did not finish '+err[-300:]);continue
+        if x!=(m!=machine) or (m==machine)!=('version6.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
+        if o['end.dsk']!=disk:bad.append(m+': the disk was changed')
+    return name,bad
 if __name__=='__main__':
     flt=[x for x in sys.argv[1:] if x!='-v'];ax=os.path.exists(os.path.join(t.roms,'ax350ii_arabic.rom'));used=sum((len(b)+1023)//1024 for n,b in files())
     J=[(full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
-     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
+     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(moved,('File from another machine','phil',['sony','slot2']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
      (refuse,('Fragmented disk','phil',range(60,714,60),'not in one piece')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
-    if ax:J+=[(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax'))]
+    if ax:J+=[(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0
     with ThreadPoolExecutor(4) as ex:
         for name,bad in ex.map(lambda j:j[0](j[1]),J):n+=bool(bad);print('FAIL' if bad else 'ok  ',name,'; '.join(bad),flush=True)

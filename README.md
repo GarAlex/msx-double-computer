@@ -101,8 +101,14 @@ never waits for a key, press each pair twice.
   openMSX, 16 with a Philips disk ROM. On an error, such as a write-protected disk, it
   tries again until it works. CTRL+STOP gives up; if part of the data was already
   transferred, the other computer is then lost.
-- A file works only with the version that made it, with the same `V` setting, and on the
-  same kind of machine.
+- A file works only with the version that made it and with the same `V` setting.
+- A file works only on the machine that made it, or one just like it. It is an image of the
+  whole computer, with the slots and ROM addresses of that machine in its memory. The file
+  has a checksum of the machine: its slots, the main ROM and the disk ROM. On another
+  machine DC says "This file is from another machine" and does not load it. The checksum has
+  8 bits, so about 1 machine in 256 is not noticed.
+- A cartridge that changes the slots, such as a slot expander or another disk drive, counts
+  as another machine, so use the file with the same cartridges.
 
 ### Slot 0
 

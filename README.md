@@ -191,8 +191,8 @@ was damaged after a swap. 5.1 worked better, but Logo's font was damaged after u
 on the other side: the Arabic menu, see above. 5.2
 fixed that, and it works on the real machine, as does V 0.4. There the CODE light stayed on
 after a swap to a computer that types Latin; 5.3 and V 0.5 fix that, and the
-light is right on the real machine now. 5.4 to 6.0, V 0.6 and V 0.7 are tested
-only in openMSX so far.
+light is right on the real machine now. 6.0 works on the
+real AX350II too, with save and load. 5.4 to 5.6, V 0.6 and V 0.7 were tested only in openMSX.
 
 Known limits: programs that hardcode a slot stay tied to that slot. For example,
 Nike-DOS 3.44 starts only on machines with RAM in slot 3-2.
@@ -253,9 +253,10 @@ Version 2.0 is missing: its only surviving source is damaged.
 
 Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
+The branch `legacy` ends with the original versions, before the rebuild. Each one has a tag.
+
 ## TODO
 
-- Test 6.0 on a real machine: saving works on a Yamaha AX350II, loading is not confirmed yet
 - Save and load with the video memory method too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
   there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM

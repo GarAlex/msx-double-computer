@@ -18,7 +18,7 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - lives in normal RAM at F975h, like 1.10, so no network module is needed
 - with 128 KB of mapped RAM, it swaps RAM by copying, like 2.5 to 4.2, so the running computer always has
   mapper pages 0-3
-- swap: GRAPH then CTRL; copy: GRAPH then SHIFT; auto copy: GRAPH then F1
+- swap: GRAPH then CTRL; copy: GRAPH then SHIFT
 - retrieve: GRAPH then F2, new in 5.4 and V 0.6, see "Save slot"
 - save to disk: GRAPH then F3; load: GRAPH then F4, only if DC was started with a
   file name, see "Save and load on disk"
@@ -60,8 +60,9 @@ a new part and one more line in `tools/build.py`. If it needs a check that does 
 goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
 machines with less than 128 KB of video memory.
 
-Free bytes in the resident program: 166 in part 1 and 40 in part 2 without disk keys, 6 and
-0 with them. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
+Free bytes in the resident program: 202 in part 1 and 67 in part 2 without disk keys, 42 and
+27 with them. Auto copy (GRAPH then F1, from 3.1) was removed in 6.0 to make this room: it waited
+for a key, so it did nothing in most games, and it overwrote the other computer. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
 more memory without disk keys, but there is room for other functions.
 
 ### Save slot
@@ -243,7 +244,6 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 ## TODO
 
 - Test 6.0 on a real machine
-- Auto copy waits until the program waits for a key, so in most games it never happens
 - Save and load with the video memory method too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
   there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM

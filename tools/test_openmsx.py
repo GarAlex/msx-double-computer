@@ -67,7 +67,7 @@ STEPS=[ # wait, action
  (0,'say {5 A=22:SOUND 0,77}'),(3,'say {10 SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 GOTO 20}'),(3,'say RUN'),(5,'vdp two'),(0,'key 0x02'),(4,'vdp busy'),(0,'key 0x02'),
  (7,'scr back1'),(0,'vdp one'),(0,'say {?"<";A;">"}'),(3,'scr one'),(0,'key 0x02'),(7,'vdp two2'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr two'),
  (0,'key 0x02'),(7,'say A=7'),(2,'key 0x01'),(7,'say A=8'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr copied'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr kept'),
- (0,'key 0x20'),(2,'say A=9'),(46,'say A=10'),(2,'key 0x20'),(1,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr auto'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
+ (0,'say A=10'),(2,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr other'),(0,'key 0x02'),(7,'say {?"<";A;">"}'),(3,'scr last'),(0,'fin')]
 # save A=31, change it, retrieve, change it again, retrieve again; then the same from a program that never waits for a key
 RSTEPS=[(0,'say A=31'),(2,'key 0x01'),(7,'say A=32'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr1'),(0,'say A=33'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr2'),
  (0,'say NEW'),(2,'say {10 A=41:SCREEN 5:LINE(0,0)-(255,211),8,BF}'),(5,'say {20 IF INKEY$<>"Z" THEN 20}'),(4,'say {30 A=A+1:LINE(0,0)-(255,211),3,BF}'),(5,'say {40 GOTO 40}'),(3,'say RUN'),(5,'key 0x01'),(1,'key 0x01'),(7,'vdp game1'),(0,'type Z'),(5,'vdp game2'),(0,'key 0x40'),(1,'key 0x40'),(7,'vdp game3'),(0,'stop'),(3,'say {?"<";A;">"}'),(3,'scr game'),(0,'fin')]
@@ -177,7 +177,7 @@ def run(it):
         o=re.findall('^=other (.*)',log,re.M);want(ver in sq('start'),'start message');want(val('arabic')=='5','BASIC starts without the menu')
         want(len(o)==2 and o[0]==o[1],'the other computer changed');want('BACK' in sq('back') and '<GRAPH>' in sq('back'),'back to computer 1');return name,bad
     if dos=='shell':
-        last=lambda n:sq(n).split('<F1>')[-1]
+        last=lambda n:sq(n).split('<F2>')[-1]
         want(ver in sq('start'),'start message');want(ver in sq('two') and last('two')=='','computer 2 starts')
         for n,x in (('two2','second'),('one','oneback'),('two3','second')):want(last(n)==x,'%s: %r, not %r'%(n,last(n)[-40:],x))
         return name,bad
@@ -188,7 +188,7 @@ def run(it):
         want('alreadyinstalled' in sq('again'),'second start refused');return name,bad
     want(('invideomemory' in sq('start'))==(v or kb<128),'the method fits the machine')
     want(ver in sq('start'),'start message');want(ver in sq('swap1') and 'A=1' not in s.get('swap1',''),'computer 2 starts')
-    for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('auto','9'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
+    for n,x in (('one','1'),('two','22'),('copied','7'),('kept','8'),('other','7'),('last','10')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
     for n,x in (('retr1','31'),('retr2','31'),('game','41')):want(val(n)==x,'%s: A is %s, not %s'%(n,val(n),x))
     g=[regs.get(k,['']*6) for k in('game1','game2','game3')];want(g[0][0]=='6' and g[0][2]!=g[1][2] and g[0]==g[2],'game picture retrieved: %s'%g)
     a,b,c=(regs.get(k,['']*6) for k in('two','one','two2'))

@@ -33,7 +33,6 @@ SLTTBL		EQU	0FCC5h	;slot 0 register, kept by the BIOS
 WINDOW		EQU	TAIL-L_WIN
 REQ		EQU	WINDOW-1	;used only during a swap or copy
 SOURCE		EQU	WINDOW-2
-AUTO2		EQU	WINDOW-3
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
 STACK		EQU	BUF+2*L_BUF+16
@@ -120,7 +119,6 @@ MESS:
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
 	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
-	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah
 	DB	' Computer 2 is in video memory.',0Dh,0Ah,'$'
 
 S	EQU	$
@@ -141,14 +139,10 @@ PROGRAM:
 	JR	Z,ASK
 	CP	SWAP
 	JR	Z,ASK
-	LD	B,SWAP		;hide F1 and F2 from the program, they would type
-	CP	RETR		; their text
+	LD	B,SWAP		;hide F2 from the program, it would type
+	CP	RETR		; its text
 	JR	Z,ASK
-	CP	53		;F1
-	JR	NZ,OLDKEY
-	LD	A,(AUTO)
-	CPL
-	LD	(AUTO),A
+	JR	OLDKEY
 PASS:
 	LD	A,B
 OLDKEY:
@@ -275,23 +269,9 @@ VDP:
 	RET
 
 TICK:
-	LD	A,(AUTO)
+	LD	HL,(PUTPNT)	;the program waits in CHGET if nothing came
+	LD	DE,(WAITP)	; since CHGET began
 	OR	A
-	JR	Z,TICK2
-	LD	HL,(COUNT)
-	DEC	HL
-	LD	A,H
-	OR	L
-	JR	NZ,TICK1
-	LD	A,COPY
-	LD	(WHAT),A
-	LD	HL,MAXC
-TICK1:
-	LD	(COUNT),HL
-; The program waits in CHGET if nothing came since CHGET began
-TICK2:
-	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)	;carry is 0 here
 	SBC	HL,DE
 	LD	HL,WHAT
 	LD	A,(HL)
@@ -341,8 +321,6 @@ OLDCHG:
 	DS	5,0C9h
 
 LAST:	DB	0
-AUTO:	DB	0
-COUNT:	DW	MAXC
 WHAT:	DB	0
 DELAY:	DB	WAIT
 WAITP:	DW	0
@@ -382,8 +360,6 @@ PSG1:
 	OUT	(0A0h),A
 	INI
 	JR	NZ,PSG1
-	LD	A,(AUTO)
-	LD	(AUTO2),A
 	LD	DE,KEEP+L_WIN
 	JP	LOAD
 END0	EQU	$
@@ -491,20 +467,9 @@ END2	EQU	$
 
 S23	EQU	$
 
-; Overlay 3: auto copy setting, VDP registers, sound and lights
+; Overlay 3: VDP registers, sound and lights
 	.phase	WINDOW
 
-	CALL	ISSWAP
-	JR	Z,AUTOOK
-	LD	A,(AUTO2)	;retrieve: auto copy stays as it was
-	LD	(AUTO),A
-	JR	NC,AUTOOK
-	LD	DE,AUTO		;copy: auto copy stays with this computer only
-	LD	BC,440h
-	CALL	ADDR
-	XOR	A
-	OUT	(98h),A
-AUTOOK:
 	LD	HL,RG0SAV
 	LD	BC,24*256
 REGS:
@@ -576,7 +541,7 @@ I_SW1	EQU	P_SW1-WINDOW+S2
 I_SW2	EQU	P_SW2-WINDOW+S23
 I_SIZE	EQU	P_SIZE-WINDOW+S22
 
-	IF	TOP GT AUTO2
+	IF	TOP GT SOURCE
 	.ERROR TOO LONG
 	ENDIF
 	IF	TOPT GT LIMIT

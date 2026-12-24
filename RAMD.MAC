@@ -3,7 +3,7 @@
 	INCLUDE	DCDEF.MAC
 
 FLAGS	EQU	F_MAP+F_DISK
-IDWORD	EQU	21h	;one more than in RAMP.MAC
+IDWORD	EQU	41h	;one more than in RAMP.MAC
 LASTK	EQU	LOADF	;last hotkey
 ONDISK	EQU	DISKON	;where part 2 goes for save and load
 
@@ -43,8 +43,7 @@ MESS:
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
 	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
 	DB	' For SAVE         : < GRAPH >< F3 >',0Dh,0Ah
-	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah
-	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah,'$'
 
 
 PEND	EQU	$

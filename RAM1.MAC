@@ -14,14 +14,14 @@
 ; DEST-4000h. Part 2 does the exchange itself through pages 0 and 1.
 ;
 ;	F975h	PROGRAM		part 1, or part 2 in the sleeping computer
-;	FAEDh	VARS		each computer has its own, exchanged
+;	FAF0h	VARS		each computer has its own, exchanged
 ;
 ; RAMP.MAC and RAMD.MAC put the pieces together: RAM1, RAM2, RAM3, and for disk keys DISK1 and
 ; DISK2 between them. They only add code at the end of both parts, so all addresses are the
 ; same with and without them. The loader can put one in place of the other while the sleeping
 ; computer keeps its hooks.
 
-L_VARS		EQU	8
+L_VARS		EQU	5
 VARS		EQU	LIMIT-L_VARS
 BUF		EQU	0FB41h	;PLAY voice tables, used only during a swap or copy
 L_BUF		EQU	32
@@ -180,16 +180,12 @@ PROGRAM:
 	JR	Z,ASK
 	CP	SWAP
 	JR	Z,ASK
-	LD	B,SWAP		;hide F1 to LASTK from the program, they would type
+	LD	B,SWAP		;hide F2 to LASTK from the program, they would type
 	CP	LASTK+1		; their text
 	JR	NC,OLDKEY
 	CP	RETR
 	JR	NC,ASK
-	CP	53		;F1
-	JR	NZ,OLDKEY
-	LD	A,(AUTO)
-	CPL
-	LD	(AUTO),A
+	JR	OLDKEY
 PASS:
 	LD	A,B
 OLDKEY:
@@ -254,23 +250,9 @@ NOINT:
 	RET
 
 TICK:
-	LD	A,(AUTO)
+	LD	HL,(PUTPNT)	;the program waits in CHGET if nothing came
+	LD	DE,(WAITP)	; since CHGET began
 	OR	A
-	JR	Z,TICK2
-	LD	HL,(COUNT)
-	DEC	HL
-	LD	A,H
-	OR	L
-	JR	NZ,TICK1
-	LD	A,COPY
-	LD	(WHAT),A
-	LD	HL,MAXC
-TICK1:
-	LD	(COUNT),HL
-; The program waits in CHGET if nothing came since CHGET began
-TICK2:
-	LD	HL,(PUTPNT)
-	LD	DE,(WAITP)	;carry is 0 here
 	SBC	HL,DE
 	LD	HL,WHAT
 	LD	A,(HL)

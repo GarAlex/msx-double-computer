@@ -70,9 +70,9 @@ def run(name,machine,disk,steps,opt=''):
         return err,log,out,scr
     finally:shutil.rmtree(d)
 def same(a,b): # page 4 holds part 2, its variables and stack change while it runs
-    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x170<=i<0x13AED]
+    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975+0x170<=i<0x13AF0]
 def same2(a,b): # as same, but part 2 may be another one
-    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975<=i<0x13AED]
+    return len(a)==len(b)==SIZE and not [i for i in range(SIZE) if a[i]!=b[i] and not 0x13975<=i<0x13AF0]
 sq=lambda s:re.sub(r'\s+','',s or '')
 val=lambda s:(re.findall(r'<\s*(-?\d+)\s*>',s or '') or [None])[-1]
 def files():return [(n,read(os.path.join(os.environ['DOSDIR'],n))) for n in('MSXDOS.SYS','COMMAND.COM')]+[('DC.COM',read(here+'/../build/DC.COM'))]
@@ -174,7 +174,7 @@ def moved(a): # a file made on one machine is refused on another one, and still 
     err,log,o,s=run(name,machine,image(files()),[(5,'say {DC GAME.DC}'),(30,'scr start'),(0,'sleep end'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
     disk=o['end.dsk'];f=find(disk,'GAME.DC')
-    if not f or f[1][0x13975]&0xE1!=0x21:return name,['no file']
+    if not f or f[1][0x13975]&0xE1!=0x41:return name,['no file']
     for m in (machine,*others):
         err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC%s}'%opt),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
         if '=done' not in log:bad.append(m+' did not finish '+err[-300:]);continue

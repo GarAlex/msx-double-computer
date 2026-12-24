@@ -136,7 +136,7 @@ def run(a):
     P1,P2=slice(0x3975,sy['TOP']&16383),slice(0x3975,0x3975+sy['TOP2']-sy['PART2'])
     parts=bytes(m.seg[0][P1]),bytes(m.seg[4][P2])
     def intact(t):want((bytes(m.seg[0][P1]),bytes(m.seg[4][P2]))==parts,t+': program changed')
-    u,w=0x3975+sy['TOP2']-sy['PART2'],0x3AED # variables and stack of part 2
+    u,w=0x3975+sy['TOP2']-sy['PART2'],0x3AF0 # variables and stack of part 2
     def other():q=[bytes(q) for q in m.seg[4:8]];q[0]=q[0][:u]+bytes(w-u)+q[0][w:];return q,bytes(m.vram[65536:65536+vsz]) # the sleeping computer
     want(parts[0]!=parts[1][:len(parts[0])],'two different parts')
     def dirty(k):
@@ -163,20 +163,18 @@ def run(a):
     x=state();hook(K,50);hook(K,49);poke(0xF3F8,0xF1);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,state(),'busy program is left alone');poke(0xF3F8,0xF0);ready();req(49);same(x,state(),'waiting request is done later')
     # other keys do nothing
     x=state();hook(K,49);hook(K,50);hook(K,20);hook(K,49);same(x,state(),'other keys')
-    # auto copy: on, wait for the period to end, other computer must have it off
-    hook(K,50);hook(K,53);want(m[sy['AUTO']]!=0,'auto on');m[sy['COUNT']]=2;m[sy['COUNT']+1]=0
-    hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(5)];same(x,(  [bytes(q) for q in m.seg[4:8]],bytes(m.vram[65536:65536+vsz]),*x[2:]),'auto copy')
-    want(m.seg[4][sy['AUTO']&16383]==0,'auto off in the copy');want(1790<m[sy['COUNT']]|m[sy['COUNT']+1]<<8<=1800,'auto period')
-    m[sy['AUTO']]=0;intact('swap and copy')
+    # F1 belongs to the program, and nothing is copied without a request
+    hook(K,50);want(hook(K,53)==0xEEEE and z80.r[7]==53,'F1 goes to the program');dirty(7);x=state();k=other()
+    hook(0xFDC2,0);[hook(0xFD9A,0,ei=0) for i in range(1900)];same(x,state(),'no copy without a request');want(other()==k,'no copy without a request: other computer');intact('swap and copy')
     # retrieve: this computer becomes the other one, which stays as it is, also the second time
     dirty(3);good=state();now(48);same(good,state(),'save');kept=other()
     for i,k in enumerate((5,7)):
-        dirty(k);a=i*255;m[sy['AUTO']]=a;m[sy['COUNT']+1]=9
+        dirty(k)
         if i:now(54)
         else:hook(K,50);want(hook(K,54)==0xEEEE and z80.r[7]==49,'F2 is hidden from the program');m.sus=1;ready()
-        same(good,state(),'retrieve %d'%(i+1));want(other()==kept,'retrieve %d changed the saved computer'%(i+1));want(m[sy['AUTO']]==a,'auto copy setting after retrieve')
+        same(good,state(),'retrieve %d'%(i+1));want(other()==kept,'retrieve %d changed the saved computer'%(i+1))
         want([m.vr[j] for j in range(8)]==[0x60+j for j in range(8)],'VDP registers after retrieve');want(z80.SP==0xEFE0,'stack after retrieve')
-    m[sy['AUTO']]=0;dirty(5);y=state();now(49);same(good,state(),'swap after retrieve');now(49);same(y,state(),'swap back after retrieve');intact('retrieve')
+    dirty(5);y=state();now(49);same(good,state(),'swap after retrieve');now(49);same(y,state(),'swap back after retrieve');intact('retrieve')
     want(second(),'second start behind another hook')
     if not small:
         # R after a reset: page 3 of this computer is new, the other computer is still there. Then damage part 2: R must refuse
@@ -195,12 +193,12 @@ def run(a):
     return name,'; '.join(err) or None
 
 def symbols(prn):
-    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?(?:C\s+)?%s:'%k,prn,re.M)[1],16) for k in('AUTO','COUNT','PART2')}
+    sy={k:int(re.search(r'^\s+([0-9A-F]{4})\s+(?:[0-9A-F]+\s+)?(?:C\s+)?%s:'%k,prn,re.M)[1],16) for k in('PART2',)}
     for k in('TOP','TOP2'):sy[k]=int(re.search(r'^\s+([0-9A-F]{4})\s+(?:C\s+)?%s\s+EQU\s'%k,prn,re.M)[1],16)
     return sy
 def main():
     com,lst,part=build.double_computer();sy={n:symbols(lst[n]) for n in('RAMP','RAMD')}
-    for n,y in sy.items():print('%s: part 1: %d of 376 bytes, part 2: %d of 368'%(n,y['TOP']-0xF975,y['TOP2']-y['PART2']))
+    for n,y in sy.items():print('%s: part 1: %d of 379 bytes, part 2: %d of 372'%(n,y['TOP']-0xF975,y['TOP2']-y['PART2']))
     # there is no disk here, so the part with disk keys is made to look like the one without: only swap, copy and retrieve
     d=bytearray(part['RAMD']);d[2]&=~2;loader=com['DC.COM'][:-2-sum(map(len,part.values()))]
     jobs=[(k,v,com['DC.COM'],sy['RAMP']) for k,v in {**OK,**BAD}.items()]+[(k+', video memory',v,com['DC.COM'],None) for k,v in VID.items()]

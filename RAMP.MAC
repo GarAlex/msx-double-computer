@@ -3,7 +3,7 @@
 	INCLUDE	DCDEF.MAC
 
 FLAGS	EQU	F_MAP
-IDWORD	EQU	20h	;version, see H_ID
+IDWORD	EQU	40h	;version, see H_ID
 LASTK	EQU	RETR	;last hotkey
 ONDISK	EQU	RESTO	;never used, but RAMD needs the same addresses
 
@@ -17,8 +17,7 @@ SETDISK:
 MESS:
 	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
 	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
-	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
-	DB	' Auto COPY ON/OFF : < GRAPH >< F1 >',0Dh,0Ah,'$'
+	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah,'$'
 
 
 PEND	EQU	$

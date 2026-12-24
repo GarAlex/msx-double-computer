@@ -14,8 +14,6 @@ DRVTBL		EQU	0FB21h	;disk ROMs: number of drives, slot
 
 	.z80
 
-	LD	A,(KEY_HOOK)
-	PUSH	AF
 	LD	HL,INFO
 	LD	DE,INFO+1
 	LD	BC,L_INFO-1
@@ -26,16 +24,24 @@ DRVTBL		EQU	0FB21h	;disk ROMs: number of drives, slot
 	LD	A,0F9h
 	LD	(V_MEDIA),A
 	CALL	OPTIONS
-	POP	AF
-	CP	0C3h
-	JR	NZ,NEW
-	LD	HL,(KEY_HOOK+1)
-	LD	DE,DEST
-	OR	A
-	SBC	HL,DE
-	JR	NZ,NEW
 
-; Running already: only a file name is possible. The sleeping computer stays, and so
+; Running already? Look for the code itself. The hook does not tell: another program,
+; such as FONT, may have put its own routine before ours. A reset clears this memory.
+	LD	HL,DEST
+	LD	DE,BEGIN
+	LD	B,L_BEGIN
+LOOK:
+	LD	A,(DE)
+	OR	A
+	JR	Z,LK1		;an address, different in every part
+	CP	(HL)
+	JR	NZ,NEW
+LK1:
+	INC	HL
+	INC	DE
+	DJNZ	LOOK
+
+; Yes: only a file name is possible. The sleeping computer stays, and so
 ; does the V setting. The hooks are right for both RAM parts.
 	LD	A,(V_FILE)
 	OR	A
@@ -350,6 +356,10 @@ NM3:
 	LD	HL,(NEXT)
 	LD	(RDY_HOOK+2),HL
 	RET
+
+; Start of PROGRAM in every part
+BEGIN:	DB	0E5h,21h,0,0,47h,7Eh,70h,0E1h,0FEh,50
+L_BEGIN	EQU	$-BEGIN
 
 MENU:	DB	0FBh,21h,0,0,22h,09h,0FFh,0CDh
 NEXT:	DW	0

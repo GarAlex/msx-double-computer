@@ -97,12 +97,18 @@ def run(a):
         if ds>40:return name,'memory changed: %d bytes'%ds
         if m[0xFDCC]!=0xC9:return name,'hook installed'
         return name,None
+    def second(): # started again when another program has put its routine before ours: DC must find itself
+        m.a8=m.p*0x55
+        if m.p in exp:m.sub[m.p]=m.s*0x55
+        poke(0xFDCC,0xC3,0,0xD0);poke(0x80,0,13);poke(0x100,*com);poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0)
+        code=bytes(m[0xF975+i] for i in range(384));out.clear();z80.SP=0xEFF0;z80.PC=0x100;go({0})
+        return 'already installed' in ''.join(out) and bytes(m[0xFDCC+i] for i in range(3))==b'\xc3\0\xd0' and code==bytes(m[0xF975+i] for i in range(384))
     if sy is None:
         R=m.vram;ram=b''.join(bytes(m.seg[(3-i)%m.n]) for i in range(4))
         d=[i for i in range(65536) if R[65536+i]!=ram[i] and not(0xF975<=i<0xFBA6 or 0x2F00<=i<0x3000 or 0xEF00<=i<0xF000 or i==65535)]
         if 'version 6.0' not in text or 'in video memory' not in text or m[0xFDCC]!=0xC3:return name,'not installed: '+text
         if d or R[:32768]!=R[32768:65536]:return name,'copy: %d bytes from %04X'%(len(d),d[0] if d else 0)
-        return name,None
+        return name,None if second() else 'second start: '+''.join(out)
     err=[]
     def want(c,t):
         if not c:err.append(t)
@@ -171,6 +177,7 @@ def run(a):
         same(good,state(),'retrieve %d'%(i+1));want(other()==kept,'retrieve %d changed the saved computer'%(i+1));want(m[sy['AUTO']]==a,'auto copy setting after retrieve')
         want([m.vr[j] for j in range(8)]==[0x60+j for j in range(8)],'VDP registers after retrieve');want(z80.SP==0xEFE0,'stack after retrieve')
     m[sy['AUTO']]=0;dirty(5);y=state();now(49);same(good,state(),'swap after retrieve');now(49);same(y,state(),'swap back after retrieve');intact('retrieve')
+    want(second(),'second start behind another hook')
     if not small:
         # R after a reset: page 3 of this computer is new, the other computer is still there. Then damage part 2: R must refuse
         for bad in (0,1):

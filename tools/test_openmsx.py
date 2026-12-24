@@ -56,8 +56,8 @@ def arabic(): # Yamaha AX350II: slot 0 expanded with an Arabic ROM in 0-1, sub R
 def shell(com): # DC.COM, then echo typed keys instead of returning to DOS
     b=bytearray(com);i=b.index(b'\x0e\x09\xcd\x05\x00\xc3\x00\x00');n=0x100+len(b)
     b[i+5:i+8]=bytes([0xC3,n&255,n>>8]);b+=bytes([0xFB,0x0E,1,0xCD,5,0,0xC3,n&255,n>>8]);m=0x100+len(b)
-    assert b[:3]==b'\x3a\xcc\xfd';b[:3]=bytes([0xC3,m&255,m>>8])
-    return bytes(b)+bytes([0xED,0x7B,6,0,0x3A,0xCC,0xFD,0xC3,3,1]) # a shell sets its own stack
+    first=bytes(b[:3]);assert first[0]==0x21;b[:3]=bytes([0xC3,m&255,m>>8]) # LD HL,INFO
+    return bytes(b)+bytes([0xED,0x7B,6,0])+first+bytes([0xC3,3,1]) # a shell sets its own stack
 def jr(b,at,to):b[at]=(to-at-1)&255
 INT=bytes.fromhex('F5DBA8F5E6FCD3A8CD3800F3F1D3A8F1FBC9')
 RDS=bytes.fromhex('C547DBA8F5E6FCD3A878CD0C0047F1D3A878C1C9')

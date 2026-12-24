@@ -25,6 +25,10 @@ A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
 - a swap or copy waits until the program waits for a key, see "When a swap happens"
 - `V` option: 16 KB of VRAM per computer, faster, for MSX1 programs
 - `R` option: keep the second computer that is already in memory
+- it can be started again when it runs, to change the save file, also after a program that
+  puts its own routine before the keyboard hook, such as `FONT` of
+  [msx-fonts](https://github.com/GarAlex/msx-fonts): it looks for its own code in memory, not
+  at the hook
 - since 5.3 and V 0.5 each computer has its own CAPS and CODE/KANA lights
 
 ### One loader, several parts

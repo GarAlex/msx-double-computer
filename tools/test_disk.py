@@ -22,11 +22,18 @@ def image(files,fat_busy=(),boot=True):
     for i in fat_busy:fat[i]=0xFFF
     f=b''.join(struct.pack('<I',fat[i]|fat[i+1]<<12)[:3] for i in range(0,720,2)).ljust(1536,b'\0')
     return bytes(bs)+f+f+root.ljust(3584,b'\0')+bytes(data)
+def fat(d):return [(d[512+c*3//2]|d[513+c*3//2]<<8)>>(4 if c&1 else 0)&0xFFF for c in range(715)]
+def chain(img,c): # the clusters of a file
+    f=fat(img);l=[]
+    while 2<=c<715 and len(l)<715:l.append(c);c=f[c]
+    return l
 def find(img,name): # (first sector, content) of a file
     a,e=name.split('.')
     for i in range(7*512,14*512,32):
         if img[i:i+11]==a.ljust(8).encode()+e.ljust(3).encode():
-            c,z=struct.unpack_from('<HI',img,i+26);s=14+(c-2)*2;return s,img[s*512:s*512+z]
+            c,z=struct.unpack_from('<HI',img,i+26);s=14+(c-2)*2;b=b''
+            for c in chain(img,c):b+=img[(14+(c-2)*2)*512:(16+(c-2)*2)*512]
+            return s,b[:z]
 TCL=r'''
 proc sleep {n} { # the sleeping computer: its screen, then its mapper pages 4 to 7
   set o [open "@D@/$n.mem" wb]; puts -nonewline $o [debug read_block VRAM 0x10000 0x10000]; puts -nonewline $o [debug read_block "Main RAM" 0x10000 0x10000]; close $o
@@ -181,8 +188,8 @@ def moved(a): # a file made on one machine is refused on another one, and still 
         if x!=(m!=machine) or (m==machine)!=('version6.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
         if o['end.dsk']!=disk:bad.append(m+': the disk was changed')
     return name,bad
-def gaps(a): # small gaps before a piece that is big enough: the file goes into that piece, and nothing else changes
-    name,machine,free=a;bad=[];free=set(free);used=sum((len(b)+1023)//1024 for n,b in files())
+def gaps(a): # free space in several places: the file takes the fewest pieces possible, and nothing else changes
+    name,machine,free,pieces=a;bad=[];free=set(free);used=sum((len(b)+1023)//1024 for n,b in files())
     disk=image(files(),[c for c in range(2+used,715) if c not in free])
     err,log,o,s=run(name,machine,disk,[(5,'say {DC GAME.DC}'),(40,'scr start'),(0,'sleep end'),(0,COPYK),(8,SAVE),(30,'sleep save'),(0,LOAD),(30,'sleep load'),(0,'say DIR'),(6,'scr dir'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
@@ -190,10 +197,9 @@ def gaps(a): # small gaps before a piece that is big enough: the file goes into 
     if not f:return name,['no file: '+sq(s.get('start'))[-80:]]
     if not same(f[1],o['end.mem']) or not same(find(o['save.dsk'],'GAME.DC')[1],o['save.mem']) or not same(o['load.mem'],find(o['save.dsk'],'GAME.DC')[1]):bad.append('contents')
     if 'version6.0' not in sq(s.get('start')):bad.append('start message')
-    fat=lambda d:[(d[512+c*3//2]|d[513+c*3//2]<<8)>>(4 if c&1 else 0)&0xFFF for c in range(715)]
-    a,b=fat(disk),fat(o['load.dsk']);c=(f[0]-14)//2+2;mine=set(range(c,c+128))
+    a,b=fat(disk),fat(o['load.dsk']);l=chain(o['load.dsk'],(f[0]-14)//2+2);mine=set(l);n=1+sum(y!=x+1 for x,y in zip(l,l[1:]))
     if not mine<=free:bad.append('used clusters were taken')
-    if any(b[i]!=(i+1 if i<c+127 else 0xFFF) for i in mine):bad.append('the file is not in one piece')
+    if len(mine)!=128 or n!=pieces:bad.append('%d clusters in %d pieces'%(len(mine),n))
     if any(a[i]!=b[i] for i in range(715) if i not in mine):bad.append('clusters of other files or of the gaps changed')
     if o['load.dsk'][512:4*512]!=o['load.dsk'][4*512:7*512]:bad.append('the two FATs differ')
     if any(disk[(14+(i-2)*2)*512:(16+(i-2)*2)*512]!=o['load.dsk'][(14+(i-2)*2)*512:(16+(i-2)*2)*512] for i in range(2,715) if i not in free):bad.append('other files changed')
@@ -225,11 +231,13 @@ if __name__=='__main__':
     flt=[x for x in sys.argv[1:] if x!='-v'];ax=os.path.exists(os.path.join(t.roms,'ax350ii_arabic.rom'));used=sum((len(b)+1023)//1024 for n,b in files())
     R=lambda *x:[c for a,b in x for c in range(a,b)]
     FL=R((533,538),(541,544),(552,556),(563,567),(583,715)) # a real floppy
-    J=[(gaps,('Gaps before the free piece','phil',FL)),(gaps,('Gaps, exactly 128 KB in the middle, more after it','phil',R((100,101),(110,230),(300,428),(500,600)))),(gaps,('Gaps, every second cluster','phil',list(range(60,560,2))+R((580,715)))),
+    J=[(gaps,('Gaps before the free piece','phil',FL,1)),(gaps,('Gaps, exactly 128 KB in the middle, more after it','phil',R((100,101),(110,230),(300,428),(500,600)),1)),(gaps,('Gaps, every second cluster','phil',list(range(60,560,2))+R((580,715)),1)),
+     (gaps,('Pieces: 59, 59 and 10','phil',[c for c in range(60,714) if c%60],3)),(gaps,('Pieces: 80 and 48 after small gaps','phil',list(range(60,100,3))+R((200,280),(400,448)),2)),
+     (gaps,('Pieces: 8, not ending with a block','phil',R(*[(100+i*40,100+i*40+n) for i,n in enumerate((1,15,17,3,33,31,27,1))]),8)),
      (full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
      (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(forced,('F: almost the same machine','phil','twin',True)),(forced,('F: other machine, same slots','phil','sony',False)),(moved,('F: other slots','phil',['slot2'],' F')),(moved,('File from another machine','phil',['sony','slot2','twin']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
-     (refuse,('Fragmented disk','phil',range(60,714,60),'not in one piece')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
-    if ax:J+=[(gaps,('Gaps before the free piece, Yamaha AX350II','ax',FL)),(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
+     (refuse,('Fragmented disk','phil',range(24,715,16),'too many pieces')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
+    if ax:J+=[(gaps,('Gaps before the free piece, Yamaha AX350II','ax',FL,1)),(gaps,('Pieces: 8, Yamaha AX350II','ax',R(*[(100+i*40,100+i*40+n) for i,n in enumerate((5,16,7,30,33,2,34,1))]),8)),(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0
     with ThreadPoolExecutor(4) as ex:
         for name,bad in ex.map(lambda j:j[0](j[1]),J):n+=bool(bad);print('FAIL' if bad else 'ok  ',name,'; '.join(bad),flush=True)

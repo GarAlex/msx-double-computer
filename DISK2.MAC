@@ -4,6 +4,17 @@
 ; is in B, bit 0: save. When saving, page 7 is written first, because the
 ; screen goes through it; at the end it is always read back.
 DISK:
+	LD	DE,SIGPOS MOD 512	;HL = the sector with the ID: is it our file?
+	ADD	HL,DE
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	LD	HL,(PART2)
+	SBC	HL,DE
+	JR	NZ,DISKE
+	LD	A,(REQ)
+	LD	B,A
+	LD	C,L		;0
 	RRCA			;A = B, C = 0
 	LD	A,7
 	CALL	C,XFER

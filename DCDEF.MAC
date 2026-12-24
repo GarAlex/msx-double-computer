@@ -73,7 +73,7 @@ V_NEW		EQU	INFO+10	;the file was made now
 V_DSLOT		EQU	INFO+12	;disk ROM, its drive, and the place of the file
 V_DRV		EQU	INFO+13
 V_MEDIA		EQU	INFO+14
-V_START		EQU	INFO+15
+V_SIGS		EQU	INFO+15	;disk sector with the ID
 V_SPC		EQU	INFO+17
 SIG		EQU	INFO+18
 FCB		EQU	INFO+20
@@ -81,3 +81,6 @@ V_FORCE		EQU	INFO+57	;F: take a file from another machine
 V_MACH		EQU	INFO+58	;checksum of this machine
 SAVED		EQU	INFO+60
 L_INFO		EQU	68
+V_LIST		EQU	INFO+80	;pieces of the file: last sector in the file, disk sector
+PIECES		EQU	8	; of the file's sector 0 if it began in this piece
+SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file with the ID

@@ -60,8 +60,8 @@ a new part and one more line in `tools/build.py`. If it needs a check that does 
 goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
 machines with less than 128 KB of video memory.
 
-Free bytes in the resident program: 202 in part 1 and 67 in part 2 without disk keys, 42 and
-27 with them. Auto copy (GRAPH then F1, from 3.1) was removed in 6.0 to make this room: it waited
+Free bytes in the resident program: 202 in part 1 and 67 in part 2 without disk keys, 1 and
+8 with them. Auto copy (GRAPH then F1, from 3.1) was removed in 6.0 to make this room: it waited
 for a key, so it did nothing in most games, and it overwrote the other computer. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
 more memory without disk keys, but there is room for other functions.
 
@@ -94,9 +94,11 @@ never waits for a key, press each pair twice.
 - The file is 128 KB: 64 KB of RAM and 64 KB of video memory. If it does not exist, DC
   makes it and saves the other computer to it at once.
 - As in 4.2, sectors are written directly with the disk ROM, so it works while a program
-  runs that knows nothing about DOS. The file must therefore be in one piece. DOS puts
-  a new file into the first free places, so DC fills smaller gaps with a temporary file
-  first (`$$DC$$.$$$`, deleted at once). If no free piece has 128 KB, use another disk. The disk ROM's own work area in memory must
+  runs that knows nothing about DOS. The resident part keeps a list of
+  where the file is, 3 bytes for each piece, so the file can be in up to 8 pieces. Idea by
+  Ted Chary. DOS puts a new file into the first free places, so DC looks for the place with
+  the fewest pieces and fills everything before it with a temporary file first
+  (`$$DC$$.$$$`, deleted at once). Do not move the file while DC runs. The disk ROM's own work area in memory must
   be intact. Do not press the keys twice while the program itself is using the disk.
 - Before anything is read or written, DC looks for its mark in the right sector. With
   another disk in the drive, or none, nothing happens.
@@ -250,8 +252,6 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   too, so it needs at least 144 KB, in practice 256 KB
 - More than two computers, or several save slots, with a 512 KB mapper
 - Test on a Turbo-R
-- Files in several pieces: keep the start and length of each piece instead of only the start.
-  FB03h (29 bytes) and FFD9h (14 bytes), used by 5.3, are free for that
 
 ## Files
 

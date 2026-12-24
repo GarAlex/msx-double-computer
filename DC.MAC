@@ -633,40 +633,66 @@ FI4:
 	JP	NZ,FAIL
 FORCED:
 	LD	(H_ID+1),A
-	JR	PLACE
+	JP	PLACE
 
 ; DOS gives a new file the first free clusters, so small gaps would split it. Look for the
-; first piece of 128 KB, and fill the gaps before it with another file for a moment.
+; place with the fewest pieces, and fill everything before it with another file for a moment.
 MAKE:
 	CALL	GETD
+	LD	A,1
+MA1P:
+	LD	(MAXP),A
 	LD	DE,2
-	LD	HL,0		;free clusters so far
+	LD	HL,0		;free clusters before DE
 MA2:
-	LD	BC,(NCLUS)	;still missing in this piece
-MA3:
-	PUSH	HL
-	LD	HL,(TOTAL)
-	INC	HL
-	OR	A
-	SBC	HL,DE
-	POP	HL
-	JP	C,NOROOM
-	PUSH	HL
-	PUSH	BC
-	CALL	LINK
-	LD	A,B
-	OR	C
-	POP	BC
-	POP	HL
+	CALL	ISFREE
+	JR	C,MANEXT
 	INC	DE
 	JR	NZ,MA2
-	INC	HL
+	DEC	DE
+	PUSH	DE
+	PUSH	HL
+	LD	BC,(NCLUS)	;still missing
+	LD	HL,MAXP
+	LD	L,(HL)		;pieces left
+MA3:
 	DEC	BC
 	LD	A,B
 	OR	C
-	JR	NZ,MA3
-	LD	DE,(NCLUS)
-	SBC	HL,DE
+	JR	Z,MAFND
+	INC	DE
+	CALL	ISFREE
+	JR	C,MAFAIL
+	JR	Z,MA3
+	DEC	L
+	JR	Z,MAFAIL
+MA4:
+	INC	DE
+	CALL	ISFREE
+	JR	C,MAFAIL
+	JR	NZ,MA4
+	JR	MA3
+MAFAIL:
+	POP	HL		;no: go on behind this free piece
+	POP	DE
+MA5:
+	INC	HL
+	INC	DE
+	CALL	ISFREE
+	JR	C,MANEXT
+	JR	Z,MA5
+	JR	MA2
+MANEXT:
+	LD	A,(MAXP)
+	INC	A
+	CP	PIECES+1
+	JR	NZ,MA1P
+	JP	NOROOM
+MAFND:
+	POP	HL
+	POP	DE
+	LD	A,H
+	OR	L
 	CALL	NZ,FILL
 	LD	DE,FCB
 	LD	C,16h
@@ -695,41 +721,110 @@ MA3:
 	CALL	UNFILL
 	CALL	OPEN
 
-; The clusters must follow each other
+; Make the list of pieces: 3 bytes for each, see V_LIST. In one piece the disk sector of the
+; file's sector 0 stays the same.
 PLACE:
 	CALL	GETD
-	LD	BC,(NCLUS)
-	DEC	BC		;links to check
+	LD	A,PIECES+1
+	LD	(MAXP),A
+	LD	HL,V_LIST-3
+	LD	(LISTP),HL
+	LD	HL,0FFFFh	;no sector
+	LD	(BASE),HL
 	LD	DE,(FCB+26)
-CHAIN:
-	LD	A,B
-	OR	C
-	JR	Z,FOUND
+	LD	BC,0		;cluster of the file
+PL1:
 	PUSH	BC
-	CALL	LINK
-	INC	DE
-	LD	H,B
-	LD	L,C
+	PUSH	DE
+	EX	DE,HL
 	OR	A
-	SBC	HL,DE
-	POP	BC
-	DEC	BC
-	JR	Z,CHAIN
-	LD	DE,E_FRAG
-	JP	UNDO
-FOUND:
-	LD	DE,(FCB+26)
-	DEC	DE
-	DEC	DE
-	LD	A,(V_SPC)
-	LD	B,A
+	SBC	HL,BC
+	DEC	HL
+	DEC	HL
+	EX	DE,HL
 	LD	L,(IX+12)	;first data sector
 	LD	H,(IX+13)
-FO1:
+	LD	A,(V_SPC)
+	LD	B,A
+PL2:
 	ADD	HL,DE
-	DJNZ	FO1
-	LD	(V_START),HL
+	DJNZ	PL2
+	LD	DE,(BASE)
+	LD	(BASE),HL
+	OR	A
+	SBC	HL,DE
+	JR	Z,PL3
+	LD	HL,MAXP		;another piece
+	DEC	(HL)
+	LD	DE,E_FRAG
+	JP	Z,UNDO
+	LD	HL,(LISTP)
+	INC	HL
+	INC	HL
+	INC	HL
+	LD	(LISTP),HL
+	LD	DE,(BASE)
+	INC	HL
+	LD	(HL),E
+	INC	HL
+	LD	(HL),D
+PL3:
+	POP	DE
+	POP	BC
+	INC	BC
+	LD	A,(V_SPC)	;last sector: clusters * size - 1
+	LD	L,A
+	XOR	A
+PL4:
+	ADD	A,C
+	DEC	L
+	JR	NZ,PL4
+	DEC	A
+	LD	HL,(LISTP)
+	LD	(HL),A
+	PUSH	BC
+	CALL	LINK
+	LD	D,B
+	LD	E,C
+	POP	BC
+	LD	HL,(NCLUS)
+	OR	A
+	SBC	HL,BC
+	JR	NZ,PL1
+	LD	HL,V_LIST-1	;where is the ID?
+PL5:
+	INC	HL
+	LD	A,(HL)
+	INC	HL
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	CP	SIGSEC
+	JR	C,PL5
+	LD	HL,SIGSEC
+	ADD	HL,DE
+	LD	(V_SIGS),HL
 	RET
+
+; Z = cluster DE is free, carry = there is no such cluster. Changes only A
+ISFREE:
+	PUSH	HL
+	LD	HL,(TOTAL)
+	INC	HL
+	OR	A
+	SBC	HL,DE
+	JR	C,IF1
+	PUSH	BC
+	CALL	LINK
+	LD	A,B
+	OR	C
+	POP	BC
+IF1:
+	POP	HL
+	RET
+MAXP:	DB	0
+LISTP:	DW	0
+BASE:	DW	0
 
 ; Data of the disk; IX = more of it, IY = FAT
 GETD:
@@ -903,7 +998,7 @@ E_MACH:
 E_FULL:
 	DB	'128 KB of free space is needed','$'
 E_FRAG:
-	DB	'Free space is not in one piece','$'
+	DB	'Free space is in too many pieces','$'
 E_DISK:
 	DB	'Cannot use this drive','$'
 M_FILE:

@@ -10,7 +10,6 @@
 BREAKX		EQU	00B7h	;carry: CTRL+STOP is pressed
 DSKIO		EQU	4010h
 SECBUF		EQU	0F34Dh	;pointer to a sector buffer of the disk ROM
-SIGSEC		EQU	4*32+SIGPOS/512	;sector of the file
 
 ; Save or load, called from part 2. Screen and its interrupts off, disk ROM in page 1,
 ; BIOS in page 0. On to DISK in part 2 if this is our disk.
@@ -28,28 +27,20 @@ P_DSLOT	EQU	$-1
 	CALL	ENASLT
 	LD	HL,0
 P_SECB	EQU	$-2
+	PUSH	HL
 	LD	DE,0
 P_SIGSEC EQU	$-2
 	LD	B,1
 	OR	A
 	CALL	IO
+	POP	HL
 	JP	C,DISKE
-	LD	HL,(0)
-P_SIGA	EQU	$-2
-	LD	DE,0
-P_ID	EQU	$-2
-	SBC	HL,DE
-	JP	NZ,DISKE
-	LD	A,(REQ)
-	LD	B,A
-	LD	C,0
 	JP	DISK
 
 ; Block A of the file from memory (carry) or to memory. An error is tried again until it works
 ; or CTRL+STOP is pressed: carry. BC is kept, here and in VMEM.
 XFER:
 	PUSH	BC
-XF0:
 	PUSH	AF
 	LD	L,A
 	CP	4
@@ -57,27 +48,57 @@ XF0:
 	LD	A,7		;VRAM goes through page 7
 XF1:
 	OUT	(0FEh),A
-	LD	A,L		;HL = 32 * block
+	LD	A,L
 	RRCA
 	RRCA
 	RRCA
-	LD	L,A
+	LD	C,A		;sector of the file, 32 * block
+XF0:
+	LD	HL,LIST		;which piece is it in?
+XF3:
+	LD	A,(HL)
+	INC	HL
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	INC	HL
+	SUB	C
+	JR	C,XF3
+	LD	B,A		;to the end of the piece or of the block
+	LD	A,C
+	CPL
+	AND	31
+	CP	B
+	JR	NC,XF4
+	LD	B,A
+XF4:
+	INC	B
+	LD	L,C
 	LD	H,0
-	LD	DE,0
-P_START	EQU	$-2
 	ADD	HL,DE
 	EX	DE,HL
+	LD	A,C
+	AND	31
+	ADD	A,A
+	OR	80h
+	LD	H,A
+	LD	L,0
 	POP	AF
 	PUSH	AF
-	LD	HL,8000h
-	LD	B,32
+	PUSH	BC
 	CALL	IO
+	POP	BC
 	JR	NC,XF2
 	CALL	BREAKX
-	JR	C,XF2
-	POP	AF
-	JR	XF0
+	JR	NC,XF0
+	JR	XF5
 XF2:
+	LD	A,C
+	ADD	A,B
+	LD	C,A
+	AND	31
+	JR	NZ,XF0		;no carry
+XF5:
 	POP	BC
 BACK:
 	POP	BC
@@ -123,3 +144,5 @@ VOP:
 	DEC	D
 	JR	NZ,VOP
 	JR	BACK
+
+LIST:	DS	3*PIECES

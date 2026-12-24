@@ -35,11 +35,11 @@ SETDISK:
 	RET
 
 MESS:
-	DB	' For SWAP         : < GRAPH >< CTRL >',0Dh,0Ah
-	DB	' For COPY         : < GRAPH >< SHIFT >',0Dh,0Ah
-	DB	' For RETRIEVE     : < GRAPH >< F2 >',0Dh,0Ah
-	DB	' For SAVE         : < GRAPH >< F3 >',0Dh,0Ah
-	DB	' For LOAD         : < GRAPH >< F4 >',0Dh,0Ah,'$'
+	DB	'SWAP with second      <GRAPH><CTRL>',0Dh,0Ah
+	DB	'COPY to second        <GRAPH><SHIFT>',0Dh,0Ah
+	DB	'RETRIEVE from second  <GRAPH><F2>',0Dh,0Ah
+	DB	'SAVE second to disk   <GRAPH><F3>',0Dh,0Ah
+	DB	'LOAD second from disk <GRAPH><F4>',0Dh,0Ah,'$'
 
 
 PEND	EQU	$

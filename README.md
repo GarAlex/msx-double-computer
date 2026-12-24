@@ -65,6 +65,16 @@ Free bytes in the resident program: 202 in part 1 and 67 in part 2 without disk 
 for a key, so it did nothing in most games, and it overwrote the other computer. All of it is in the place that BASIC keeps for `PLAY`, so programs do not get
 more memory without disk keys, but there is room for other functions.
 
+### What each key changes
+
+| Keys | From | To |
+|---|---|---|
+| GRAPH then SHIFT, copy | this computer | second computer |
+| GRAPH then F2, retrieve | second computer | **this computer** |
+| GRAPH then F3, save | second computer | disk |
+| GRAPH then F4, load | disk | second computer |
+| GRAPH then CTRL, swap | both change places | |
+
 ### Save slot
 
 Copy (GRAPH then SHIFT) puts this computer into the other one. Retrieve (GRAPH then F2)
@@ -83,8 +93,8 @@ add the disk keys or change the file:
 
 | Keys | What happens |
 |---|---|
-| GRAPH then F3 | saves the other, sleeping computer to the file |
-| GRAPH then F4 | loads the file into the other, sleeping computer |
+| GRAPH then F3 | saves the second (sleeping) computer to the file |
+| GRAPH then F4 | loads the file into the second (sleeping) computer |
 
 This computer is not changed by either, so to save a game: GRAPH, SHIFT copies it to the
 other computer, GRAPH, F3 saves that. Another day: start DC with the same file name, GRAPH,

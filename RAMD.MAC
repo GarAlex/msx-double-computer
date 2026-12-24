@@ -3,7 +3,7 @@
 	INCLUDE	DCDEF.MAC
 
 FLAGS	EQU	F_MAP+F_DISK
-IDWORD	EQU	41h	;one more than in RAMP.MAC
+IDWORD	EQU	61h	;one more than in RAMP.MAC
 LASTK	EQU	LOADF	;last hotkey
 ONDISK	EQU	DISKON	;where part 2 goes for save and load
 

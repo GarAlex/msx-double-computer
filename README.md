@@ -255,7 +255,7 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
 
 ## TODO
 
-- Test 6.0 on a real machine
+- Test 6.0 on a real machine: saving works on a Yamaha AX350II, loading is not confirmed yet
 - Save and load with the video memory method too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
   there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM

@@ -169,8 +169,8 @@ def removed(a): # the disk is taken out in the middle of a save and of a load, a
     if not same(o['b.mem'],find(o['b.dsk'],'GAME.DC')[1]) or val(s.get('val'))!='5':bad.append('load is damaged: %s'%val(s.get('val')))
     return name,bad
 def version(a): # a file of another version, or made with the V option: refused, and not changed
-    name,machine=a;bad=[]
-    x=bytearray(SIZE);x[0x13975:0x13977]=b'\xE1D';disk=image(files()+[('V.DC',bytes(x))])
+    name,machine,mark=a;bad=[]
+    x=bytearray(SIZE);x[0x13975:0x13977]=mark;disk=image(files()+[('V.DC',bytes(x))])
     err,log,o,s=run(name,machine,disk,[(5,'say {DC V.DC}'),(12,'scr start'),(0,'say DC'),(9,'say {DC V.DC}'),(9,'scr later'),(0,SAVE),(9,'sleep end'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
     if 'notfromthisversion' not in sq(s.get('start')) or 'notfromthisversion' not in sq(s.get('later')).split('V.DC')[-1]:bad.append('message')
@@ -181,7 +181,7 @@ def moved(a): # a file made on one machine is refused on another one, and still 
     err,log,o,s=run(name,machine,image(files()),[(5,'say {DC GAME.DC}'),(30,'scr start'),(0,'sleep end'),(0,'fin')])
     if '=done' not in log:return name,['did not finish '+err[-300:]]
     disk=o['end.dsk'];f=find(disk,'GAME.DC')
-    if not f or f[1][0x13975]&0xE1!=0x41:return name,['no file']
+    if not f or f[1][0x13975]&0xE1!=0x61:return name,['no file']
     for m in (machine,*others):
         err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC%s}'%opt),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
         if '=done' not in log:bad.append(m+' did not finish '+err[-300:]);continue
@@ -235,7 +235,7 @@ if __name__=='__main__':
      (gaps,('Pieces: 59, 59 and 10','phil',[c for c in range(60,714) if c%60],3)),(gaps,('Pieces: 80 and 48 after small gaps','phil',list(range(60,100,3))+R((200,280),(400,448)),2)),
      (gaps,('Pieces: 8, not ending with a block','phil',R(*[(100+i*40,100+i*40+n) for i,n in enumerate((1,15,17,3,33,31,27,1))]),8)),
      (full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
-     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(forced,('F: almost the same machine','phil','twin',True)),(forced,('F: other machine, same slots','phil','sony',False)),(moved,('F: other slots','phil',['slot2'],' F')),(moved,('File from another machine','phil',['sony','slot2','twin']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
+     (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil',b'\x5D\x37')),(version,('File with the V option','phil',b'\xFD\x37')),(forced,('F: almost the same machine','phil','twin',True)),(forced,('F: other machine, same slots','phil','sony',False)),(moved,('F: other slots','phil',['slot2'],' F')),(moved,('File from another machine','phil',['sony','slot2','twin']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
      (refuse,('Fragmented disk','phil',range(24,715,16),'too many pieces')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
     if ax:J+=[(gaps,('Gaps before the free piece, Yamaha AX350II','ax',FL,1)),(gaps,('Pieces: 8, Yamaha AX350II','ax',R(*[(100+i*40,100+i*40+n) for i,n in enumerate((5,16,7,30,33,2,34,1))]),8)),(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0

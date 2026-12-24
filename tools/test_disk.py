@@ -181,6 +181,24 @@ def moved(a): # a file made on one machine is refused on another one, and still 
         if x!=(m!=machine) or (m==machine)!=('version6.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
         if o['end.dsk']!=disk:bad.append(m+': the disk was changed')
     return name,bad
+def gaps(a): # small gaps before a piece that is big enough: the file goes into that piece, and nothing else changes
+    name,machine,free=a;bad=[];free=set(free);used=sum((len(b)+1023)//1024 for n,b in files())
+    disk=image(files(),[c for c in range(2+used,715) if c not in free])
+    err,log,o,s=run(name,machine,disk,[(5,'say {DC GAME.DC}'),(40,'scr start'),(0,'sleep end'),(0,COPYK),(8,SAVE),(30,'sleep save'),(0,LOAD),(30,'sleep load'),(0,'say DIR'),(6,'scr dir'),(0,'fin')])
+    if '=done' not in log:return name,['did not finish '+err[-300:]]
+    f=find(o['end.dsk'],'GAME.DC')
+    if not f:return name,['no file: '+sq(s.get('start'))[-80:]]
+    if not same(f[1],o['end.mem']) or not same(find(o['save.dsk'],'GAME.DC')[1],o['save.mem']) or not same(o['load.mem'],find(o['save.dsk'],'GAME.DC')[1]):bad.append('contents')
+    if 'version6.0' not in sq(s.get('start')):bad.append('start message')
+    fat=lambda d:[(d[512+c*3//2]|d[513+c*3//2]<<8)>>(4 if c&1 else 0)&0xFFF for c in range(715)]
+    a,b=fat(disk),fat(o['load.dsk']);c=(f[0]-14)//2+2;mine=set(range(c,c+128))
+    if not mine<=free:bad.append('used clusters were taken')
+    if any(b[i]!=(i+1 if i<c+127 else 0xFFF) for i in mine):bad.append('the file is not in one piece')
+    if any(a[i]!=b[i] for i in range(715) if i not in mine):bad.append('clusters of other files or of the gaps changed')
+    if o['load.dsk'][512:4*512]!=o['load.dsk'][4*512:7*512]:bad.append('the two FATs differ')
+    if any(disk[(14+(i-2)*2)*512:(16+(i-2)*2)*512]!=o['load.dsk'][(14+(i-2)*2)*512:(16+(i-2)*2)*512] for i in range(2,715) if i not in free):bad.append('other files changed')
+    if [e for e in range(7*512,14*512,32) if o['load.dsk'][e] not in(0,0xE5) and disk[e:e+32]!=o['load.dsk'][e:e+32] and o['load.dsk'][e:e+11]!=b'GAME    DC ']:bad.append('another file is left in the directory')
+    return name,bad
 def forced(a): # F: a file from another machine is loaded and saved, keeps its own ID, and other files can follow
     name,maker,machine,swap=a;bad=[]
     def want(c,x):
@@ -205,10 +223,13 @@ def forced(a): # F: a file from another machine is loaded and saved, keeps its o
     return name,bad
 if __name__=='__main__':
     flt=[x for x in sys.argv[1:] if x!='-v'];ax=os.path.exists(os.path.join(t.roms,'ax350ii_arabic.rom'));used=sum((len(b)+1023)//1024 for n,b in files())
-    J=[(full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
+    R=lambda *x:[c for a,b in x for c in range(a,b)]
+    FL=R((533,538),(541,544),(552,556),(563,567),(583,715)) # a real floppy
+    J=[(gaps,('Gaps before the free piece','phil',FL)),(gaps,('Gaps, exactly 128 KB in the middle, more after it','phil',R((100,101),(110,230),(300,428),(500,600)))),(gaps,('Gaps, every second cluster','phil',list(range(60,560,2))+R((580,715)))),
+     (full,('Save, load and restart, RAM 3-2, disk 3-3','phil','')),(full,('Save, load and restart, V option','phil',' V')),(full,('Save, load and restart, RAM 2, disk 3-1','slot2','')),
      (trouble,('Wrong disk, no disk, foreign file','phil')),(protect,('Write protection','phil')),(removed,('Disk removed while saving and loading','phil')),(version,('File of another version','phil')),(forced,('F: almost the same machine','phil','twin',True)),(forced,('F: other machine, same slots','phil','sony',False)),(moved,('F: other slots','phil',['slot2'],' F')),(moved,('File from another machine','phil',['sony','slot2','twin']+['ax']*ax)),(later,('Disk keys added later','phil','')),(later,('Disk keys added later, V option','phil',' V')),
      (refuse,('Fragmented disk','phil',range(60,714,60),'not in one piece')),(refuse,('Full disk','phil',range(100,714),'128 KB of free space'))]
-    if ax:J+=[(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
+    if ax:J+=[(gaps,('Gaps before the free piece, Yamaha AX350II','ax',FL)),(later,('Disk keys added later, Yamaha AX350II','ax','')),(full,('Save, load and restart, Yamaha AX350II','ax','')),(trouble,('Wrong disk, no disk, foreign file, Yamaha AX350II','ax')),(protect,('Write protection, Yamaha AX350II','ax')),(removed,('Disk removed while saving and loading, Yamaha AX350II','ax')),(moved,('File from a Yamaha AX350II','ax',['phil','sony']))]
     J=[j for j in J if not flt or flt[0] in j[1][0]];n=0
     with ThreadPoolExecutor(4) as ex:
         for name,bad in ex.map(lambda j:j[0](j[1]),J):n+=bool(bad);print('FAIL' if bad else 'ok  ',name,'; '.join(bad),flush=True)

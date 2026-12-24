@@ -93,8 +93,9 @@ never waits for a key, press each pair twice.
 - The file is 128 KB: 64 KB of RAM and 64 KB of video memory. If it does not exist, DC
   makes it and saves the other computer to it at once.
 - As in 4.2, sectors are written directly with the disk ROM, so it works while a program
-  runs that knows nothing about DOS. The file must therefore be in one piece; DC checks
-  that and asks for another disk if it is not. The disk ROM's own work area in memory must
+  runs that knows nothing about DOS. The file must therefore be in one piece. DOS puts
+  a new file into the first free places, so DC fills smaller gaps with a temporary file
+  first (`$$DC$$.$$$`, deleted at once). If no free piece has 128 KB, use another disk. The disk ROM's own work area in memory must
   be intact. Do not press the keys twice while the program itself is using the disk.
 - Before anything is read or written, DC looks for its mark in the right sector. With
   another disk in the drive, or none, nothing happens.
@@ -249,6 +250,8 @@ Versions 2.5 to 4.2 need the Yamaha network ("NetShell") module.
   too, so it needs at least 144 KB, in practice 256 KB
 - More than two computers, or several save slots, with a 512 KB mapper
 - Test on a Turbo-R
+- Files in several pieces: keep the start and length of each piece instead of only the start.
+  FB03h (29 bytes) and FFD9h (14 bytes), used by 5.3, are free for that
 
 ## Files
 

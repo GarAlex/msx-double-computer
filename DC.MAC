@@ -634,13 +634,46 @@ FI4:
 FORCED:
 	LD	(H_ID+1),A
 	JR	PLACE
+
+; DOS gives a new file the first free clusters, so small gaps would split it. Look for the
+; first piece of 128 KB, and fill the gaps before it with another file for a moment.
 MAKE:
+	CALL	GETD
+	LD	DE,2
+	LD	HL,0		;free clusters so far
+MA2:
+	LD	BC,(NCLUS)	;still missing in this piece
+MA3:
+	PUSH	HL
+	LD	HL,(TOTAL)
+	INC	HL
+	OR	A
+	SBC	HL,DE
+	POP	HL
+	JP	C,NOROOM
+	PUSH	HL
+	PUSH	BC
+	CALL	LINK
+	LD	A,B
+	OR	C
+	POP	BC
+	POP	HL
+	INC	DE
+	JR	NZ,MA2
+	INC	HL
+	DEC	BC
+	LD	A,B
+	OR	C
+	JR	NZ,MA3
+	LD	DE,(NCLUS)
+	SBC	HL,DE
+	CALL	NZ,FILL
 	LD	DE,FCB
 	LD	C,16h
 	CALL	5
 	OR	A
 	LD	DE,E_FULL
-	JP	NZ,FAIL
+	JP	NZ,UNDO
 	LD	A,1
 	LD	(V_NEW),A
 	LD	HL,0FFFFh	;write the last byte: DOS takes 128 KB
@@ -659,31 +692,13 @@ MAKE:
 	LD	DE,FCB
 	LD	C,10h
 	CALL	5
+	CALL	UNFILL
 	CALL	OPEN
 
 ; The clusters must follow each other
 PLACE:
-	LD	A,(FCB)
-	LD	E,A
-	LD	C,1Bh		;A = sectors in a cluster, IX = disk data, IY = FAT
-	CALL	5
-	LD	(V_SPC),A
-	LD	A,B
-	CP	2
-	LD	DE,E_DISK
-	JP	NZ,FAIL
-	LD	A,(IX+1)
-	LD	(V_MEDIA),A
-	LD	A,(V_SPC)
-	LD	E,A		;256 sectors
-	LD	D,0
-	LD	HL,256
-	LD	BC,0
-CNT:
-	INC	BC
-	OR	A
-	SBC	HL,DE
-	JR	NZ,CNT
+	CALL	GETD
+	LD	BC,(NCLUS)
 	DEC	BC		;links to check
 	LD	DE,(FCB+26)
 CHAIN:
@@ -691,6 +706,61 @@ CHAIN:
 	OR	C
 	JR	Z,FOUND
 	PUSH	BC
+	CALL	LINK
+	INC	DE
+	LD	H,B
+	LD	L,C
+	OR	A
+	SBC	HL,DE
+	POP	BC
+	DEC	BC
+	JR	Z,CHAIN
+	LD	DE,E_FRAG
+	JP	UNDO
+FOUND:
+	LD	DE,(FCB+26)
+	DEC	DE
+	DEC	DE
+	LD	A,(V_SPC)
+	LD	B,A
+	LD	L,(IX+12)	;first data sector
+	LD	H,(IX+13)
+FO1:
+	ADD	HL,DE
+	DJNZ	FO1
+	LD	(V_START),HL
+	RET
+
+; Data of the disk; IX = more of it, IY = FAT
+GETD:
+	LD	A,(FCB)
+	LD	E,A
+	LD	C,1Bh		;A = sectors in a cluster
+	CALL	5
+	LD	(V_SPC),A
+	LD	(TOTAL),DE
+	LD	E,A
+	LD	A,B
+	CP	2
+	JR	Z,GE1
+	LD	DE,E_DISK
+	JP	FAIL
+GE1:
+	LD	A,(IX+1)
+	LD	(V_MEDIA),A
+	LD	D,0
+	LD	HL,256		;sectors
+	LD	BC,0
+CNT:
+	INC	BC
+	OR	A
+	SBC	HL,DE
+	JR	NZ,CNT
+	LD	(NCLUS),BC
+	RET
+
+; BC = FAT entry of cluster DE, 0 = free. Changes HL
+LINK:
 	LD	H,D
 	LD	L,E
 	SRL	H
@@ -705,41 +775,72 @@ CHAIN:
 	LD	B,(HL)
 	POP	AF
 	JR	NC,EVEN
+	LD	A,4
+ODD:
 	SRL	B
 	RR	C
-	SRL	B
-	RR	C
-	SRL	B
-	RR	C
-	SRL	B
-	RR	C
+	DEC	A
+	JR	NZ,ODD
 EVEN:
 	LD	A,B
 	AND	0Fh
 	LD	B,A
-	INC	DE
-	LD	H,B
-	LD	L,C
+	RET
+
+NOROOM:
+	LD	DE,(NCLUS)
 	OR	A
 	SBC	HL,DE
-	POP	BC
-	DEC	BC
-	JR	Z,CHAIN
+	LD	DE,E_FULL
+	JR	C,NR1
 	LD	DE,E_FRAG
-	JR	UNDO
-FOUND:
-	LD	DE,(FCB+26)
-	DEC	DE
-	DEC	DE
+NR1:
+	JP	FAIL
+
+; Make a file of HL clusters: write its last byte
+FILL:
 	LD	A,(V_SPC)
 	LD	B,A
-	LD	L,(IX+12)	;first data sector
-	LD	H,(IX+13)
-FO1:
+	EX	DE,HL
+	LD	HL,0
+FL1:
 	ADD	HL,DE
-	DJNZ	FO1
-	LD	(V_START),HL
+	DJNZ	FL1
+	ADD	HL,HL		;* 256 bytes
+	DEC	HL
+	LD	(GAPS+34),HL
+	LD	A,(FCB)
+	LD	(GAPS),A
+	LD	DE,GAPS
+	LD	C,16h
+	CALL	5
+	OR	A
+	RET	NZ		;then try without it
+	LD	A,0FFh
+	LD	(GAPS+33),A
+	LD	HL,1
+	LD	(GAPS+14),HL
+	LD	DE,GAPS
+	LD	C,26h
+	CALL	5
+	LD	DE,GAPS
+	LD	C,10h
+	JP	5
+
+; Delete it. Nothing happens if it is not there. DE is kept
+UNFILL:
+	PUSH	DE
+	LD	DE,GAPS
+	LD	C,13h
+	LD	A,(GAPS)
+	OR	A
+	CALL	NZ,5
+	POP	DE
 	RET
+GAPS:	DB	0,'$$DC$$  $$$'
+	DS	25
+TOTAL:	DW	0
+NCLUS:	DW	0
 
 OPEN:
 	LD	DE,FCB
@@ -767,6 +868,7 @@ WRITE:
 	LD	DE,E_FULL
 ; Error DE. Delete the file, but only if it was made now
 UNDO:
+	CALL	UNFILL
 	LD	A,(V_NEW)
 	OR	A
 	JP	Z,FAIL

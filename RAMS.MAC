@@ -1,0 +1,13 @@
+; Double Computer 7.0 - MSX1 with 256 KB of mapped RAM or more: 2 to 8 computers, each with
+; its 16 KB of video memory
+
+	INCLUDE	DCDEF.MAC
+
+FLAGS		EQU	F_MAP+F_MANY+F_MSX1
+IDWORD		EQU	40h	;see H_ID
+MSX1		EQU	1
+PLACES		EQU	7
+
+	INCLUDE	MANY.MAC
+
+	END

@@ -2,6 +2,7 @@
 ;
 ; DC.COM is the loader (DC.MAC) and, right behind it, the parts, each a program of its own:
 ;	RAMN.MAC	256 KB of mapped RAM or more, 2 to 6 computers
+;	RAMS.MAC	the same for MSX1, 2 to 8 computers
 ;	RAMP.MAC	128 KB of mapped RAM, without disk keys
 ;	RAMD.MAC	the same with disk keys
 ;	VID.MAC		the other computer in video memory
@@ -45,6 +46,7 @@ H_FLAG		EQU	PART+2
 F_MAP		EQU	1	;needs 128 KB of mapped RAM and can keep a computer (R)
 F_DISK		EQU	2	;has disk keys
 F_MANY		EQU	4	;V_NUM computers with all of the video memory
+F_MSX1		EQU	8	;for MSX1, the others are for MSX2 or newer
 H_ID		EQU	PART+3	;ID in memory and in files. Low byte: 80h = V, 60h = method and version,
 				; 1Eh = slots of the RAM, 1 = disk keys. High byte: checksum
 				; of the machine, or with F of the one that made the file
@@ -88,6 +90,7 @@ V_PAGES		EQU	INFO+59	;different mapper pages, up to 64
 V_MAX		EQU	INFO+60	;computers with all of the video memory that fit
 V_MANY		EQU	INFO+61	;take a part with F_MANY
 V_CDRV		EQU	INFO+62	;a RAM disk is in the way
+V_MSX1		EQU	INFO+63	;F_MSX1 on an MSX1, else 0
 L_INFO		EQU	68
 SAVED		EQU	INFO+128	;64 bytes
 V_LIST		EQU	INFO+80	;pieces of the file: last sector in the file, disk sector

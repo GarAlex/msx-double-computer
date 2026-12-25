@@ -25,14 +25,14 @@ def assemble(src,base=0x100):
 def double_computer():
     """the loader with the parts behind it. returns the programs and the listings"""
     loader,prn=assemble(os.path.join(top,'DC.MAC'));part={};lst={'DC':prn}
-    for n in('RAMN','RAMP','RAMD','VID'):
+    for n in('RAMN','RAMS','RAMP','RAMD','VID'):
         part[n],lst[n]=assemble(os.path.join(top,n+'.MAC'),PART)
         if int.from_bytes(part[n][:2],'little')!=len(part[n]):sys.exit(n+': wrong length in the header')
     if part['RAMP'][14:30]!=part['RAMD'][14:30]:sys.exit('RAMP and RAMD must have the same addresses')
     begin=bytes([0xE5,0x21,0,0,0x47,0x7E,0x70,0xE1,0xFE,50]) # BEGIN in DC.MAC
     for n,p in part.items():
         if not any(p[i:i+2]==begin[:2] and p[i+4:i+10]==begin[4:] for i in range(len(p))):sys.exit(n+': BEGIN in DC.MAC does not fit')
-    com={'DC.COM':loader+part['RAMN']+part['RAMP']+part['RAMD']+part['VID']+b'\0\0','DCV.COM':loader+part['VID']+b'\0\0'}
+    com={'DC.COM':loader+part['RAMN']+part['RAMS']+part['RAMP']+part['RAMD']+part['VID']+b'\0\0','DCV.COM':loader+part['VID']+b'\0\0'}
     if 0x100+len(com['DC.COM'])>0x2F00:sys.exit('DC.COM is too long, see INFO and PART')
     return com,lst,part
 def write(out,b):

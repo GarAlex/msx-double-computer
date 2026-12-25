@@ -1,4 +1,4 @@
-# Double Computer (MSX2)
+# Double Computer (MSX2, and MSX1 with a memory mapper)
 
 A resident MSX-DOS program that turns one MSX2 with 128 KB of video memory into two
 independent 64 KB computers, switched with GRAPH then CTRL. With 128 KB of mapped RAM the
@@ -12,11 +12,15 @@ combination of letters that sounded good.
 With 256 KB of mapped RAM or more, each computer has all 128 KB of video memory, so programs can use every screen mode,
 also SCREEN 7, 8 and 10 to 12. Idea by Ted Chary: the video memory of the sleeping computers is only stored in the mapper.
 
-| Mapper | Computers |
-|---|---|
-| 256 KB | 2 |
-| 512 KB | 3 |
-| 1 MB and more | 6 |
+| Mapper | Computers on MSX2 | Computers on MSX1 |
+|---|---|---|
+| 256 KB | 2 | 3 |
+| 512 KB | 3 | 6 |
+| 1 MB and more | 6 | 8 |
+
+MSX1 is new in 7.0. It has only 16 KB of video memory, so a sleeping computer is smaller. 128 KB of mapped RAM is not enough
+there: a sleeping computer needs 80 KB. There are no disk keys. The BIOS of MSX1 does not set the pages of a memory mapper;
+the cartridge or the machine has to do that at power-on, for MSX-DOS too.
 
 | Command | |
 |---|---|
@@ -26,7 +30,7 @@ also SCREEN 7, 8 and 10 to 12. Idea by Ted Chary: the video memory of the sleepi
 
 | Keys | |
 |---|---|
-| GRAPH then 1 to 6 | go to that computer. A number that does not exist is typed as usual |
+| GRAPH then 1 to 8 | go to that computer. A number that does not exist is typed as usual |
 | GRAPH then CTRL | go back to the computer before this one |
 | GRAPH then F1 or SHIFT, copy | this computer to the last one |
 | GRAPH then F2, retrieve | the last one to this computer |
@@ -45,7 +49,8 @@ only: another one would write over the new files. A `C:` in video memory (`DISK 
 Remove `VDISK` from `CONFIG.SYS` to use it.
 
 In openMSX a switch takes 3.5 seconds, a copy or retrieve 1.3. The palette is not saved, as before. Tested only in openMSX
-so far: 256 KB, 512 KB and 1 MB, MSX2 and MSX2+, SCREEN 5 to 8 and 12, with Nike-DOS 3.62.
+so far: 256 KB, 512 KB and 1 MB, MSX1, MSX2 and MSX2+, SCREEN 2, 5 to 8 and 12, with MSX-DOS 1 and
+Nike-DOS 3.62.
 
 ## Version 6.0
 
@@ -91,15 +96,16 @@ header, which is described in `DCDEF.MAC`:
 
 | Part | Sources | Method |
 |---|---|---|
-| `RAMN.MAC` | | 256 KB of mapped RAM or more, 2 to 6 computers |
+| `RAMN.MAC` | `MANY` | MSX2, 256 KB of mapped RAM or more, 2 to 6 computers |
+| `RAMS.MAC` | `MANY` | the same for MSX1, 2 to 8 computers |
 | `RAMP.MAC` | `RAM1`, `RAM2`, `RAM3` | mapped RAM |
 | `RAMD.MAC` | the same with `DISK1` and `DISK2` in between | mapped RAM with disk keys |
 | `VID.MAC` | | video memory |
 
-A new method, for example for MSX1 with a memory mapper, is
+A new method is
 a new part and one more line in `tools/build.py`. If it needs a check that does not exist yet, that
-goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
-machines with less than 128 KB of video memory.
+goes into the loader, with a flag in the header. The loader itself refuses MSX2 machines with less than 128 KB of video
+memory.
 
 Free bytes in the resident program: 202 in part 1 and 61 in part 2 without disk keys, 1 and
 2 with them. Auto copy (from 3.1, it was on GRAPH then F1) was removed in 6.0 to make this room: it waited
@@ -300,8 +306,6 @@ The branch `legacy` ends with the original versions, before the rebuild. Each on
 
 - Save and load with the video memory method too: `/SAVE NAME.DC` and `/LOAD NAME.DC` from the command line, as
   there is no room for hotkeys
-- MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
-  too, so it needs at least 144 KB, in practice 256 KB
 - Disk keys with more than two computers: a computer with all of its video memory needs 192 KB on the disk
 - Test on a Turbo-R
 

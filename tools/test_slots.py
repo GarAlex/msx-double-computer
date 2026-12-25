@@ -14,7 +14,7 @@ OK={'Yamaha-like 3-2':((3,2),{3},128,{}),'RAM 3-0, slot 0 expanded':((3,0),{0,3}
 # too little RAM for the RAM method: the loader takes the video memory method, but not with R
 VID={'64 KB mapper':((3,2),{3},64,{}),'RAM without mapper':((3,0),{3},64,{'nomap':1}),'RAM 2 without mapper':((2,0),set(),64,{'nomap':1})}
 BAD={'64 KB mapper, R':((3,2),{3},64,{'tail':' R'},'mapped RAM'),
- 'MSX1':((3,2),{3},128,{'rom':0},'MSX-2'),'64 KB VRAM':((3,2),{3},128,{'mode':2},'video memory'),
+ 'MSX1':((3,2),{3},128,{'rom':0},'MSX-1 needs 256 KB'),'64 KB VRAM':((3,2),{3},128,{'mode':2},'video memory'),
  'MSX-DOS 2':((3,2),{3},256,{'dos':0x22},'MSX-DOS 1'),'R with no second computer':((3,2),{3},128,{'tail':' R'},'No second')}
 
 class Machine:
@@ -203,7 +203,8 @@ def main():
     for n,y in sy.items():print('%s: part 1: %d of 379 bytes, part 2: %d of 372'%(n,y['TOP']-0xF975,y['TOP2']-y['PART2']))
     # there is no disk here, so the part with disk keys is made to look like the one without: only swap, copy and retrieve
     d=bytearray(part['RAMD']);d[2]&=~2;loader=com['DC.COM'][:-2-sum(map(len,part.values()))]
-    jobs=[(k,v,com['DC.COM'],sy['RAMP']) for k,v in {**OK,**BAD}.items()]+[(k+', video memory',v,com['DC.COM'],None) for k,v in VID.items()]
+    old=loader+part['RAMP']+part['RAMD']+part['VID']+b'\0\0' # with 256 KB DC.COM takes RAMN, which tools/test_openmsx.py tests
+    jobs=[(k,v,old,sy['RAMP']) for k,v in OK.items()]+[(k,v,com['DC.COM'],None) for k,v in BAD.items()]+[(k+', video memory',v,com['DC.COM'],None) for k,v in VID.items()]
     jobs+=[(k+', with disk keys',v,loader+bytes(d)+b'\0\0',sy['RAMD']) for k,v in OK.items()];bad=0
     with ProcessPoolExecutor(min(6,os.cpu_count() or 2)) as ex:
         for n,e in ex.map(run,jobs):

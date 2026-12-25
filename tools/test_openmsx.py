@@ -23,6 +23,7 @@ SHELL={'MSX-DOS, RAM 3-2, disk 3-3':('3-2','3-0',128,'3-3','shell'),'MSX-DOS, RA
  'MSX-DOS, RAM 3-1, disk 3-2':('3-1','3-0',256,'3-2','shell'),'MSX-DOS, RAM 2 not expanded, disk 3-1':('2','3-0',128,'3-1','shell')}
 SONY=('0081ea0d25bc5cd8d70b60ad8cfdc7307812c0fd','0fbd45ef3dd7bb82d4c31f1947884f411f1ca344')
 MSX2P=('e2fbd56e42da637609d23ae9df9efd1b4241b18a','fe0254cbfc11405b79e7c86c7769bd6322b04995') # any MSX2+ main and sub ROM will do
+MSX1=('409e82adac40f6bdd18eb6c84e8b2fbdc7fb5498',None) # an MSX1 main ROM
 # DCV.COM: 64 KB of RAM; 0 = RAM without a mapper
 VCASES={'DCV 3-2':('3-2','3-0',64),'DCV 3-3, no mapper':('3-3','3-0',0),'DCV 2, not expanded, no mapper':('2','3-0',0),'DCV 1-2':('1-2','3-0',64),'DCV with 128 KB of RAM':('3-2','3-0',128),
  'DCV with damaged part 2':('3-2','3-0',64,None,'damage'),'DCV SCREEN modes':('3-2','3-0',64,None,'modes'),'DCV V SCREEN modes':('3-2','3-0',64,None,'modes')}
@@ -32,7 +33,7 @@ def xml(ram,sub,kb,fdc=None,kind=None,bios=(BIOS,SUB)):
     rom=lambda i,s,z:'<ROM id="%s"><mem base="0x0000" size="%s"/><rom><sha1>%s</sha1></rom></ROM>'%(i,z,s)
     t={('0',None):rom('BIOS',bios[0],'0x8000')}
     k=lambda s:tuple(s.split('-')) if '-' in s else (s,None)
-    t[k(sub)]=rom('Sub ROM',bios[1],'0x10000')
+    if bios[1]:t[k(sub)]=rom('Sub ROM',bios[1],'0x10000')
     t[k(ram)]='<MemoryMapper id="Main RAM"><mem base="0x0000" size="0x10000"/><size>%d</size></MemoryMapper>'%kb if kb else '<RAM id="Main RAM"><mem base="0x0000" size="0x10000"/></RAM>'
     if fdc:
         sha=hashlib.sha1(open(os.path.join(roms,'DISK.ROM'),'rb').read()).hexdigest()
@@ -46,6 +47,9 @@ def xml(ram,sub,kb,fdc=None,kind=None,bios=(BIOS,SUB)):
 <VDP id="VDP"><io base="0x98" num="4" type="O"/><io base="0x98" num="2" type="I"/><version>V9938</version><vram>128</vram></VDP>
 <PSG id="PSG"><type>YM2149</type><io base="0xA0" num="4" type="IO"/><sound><volume>21000</volume></sound></PSG>
 <RTC id="Real time clock"><io base="0xB4" num="2" type="O"/><io base="0xB5" num="1" type="I"/><sramname>t.cmos</sramname></RTC></devices></msxconfig>'''.replace('V9938','V9958' if bios==MSX2P else 'V9938').replace('>int<','>jp_ansi<' if bios==MSX2P else '>int<')
+def msx1(x): # 16 KB of video memory, no clock
+    x=x.replace('<version>V9938</version><vram>128</vram>','<version>TMS9929A</version><vram>16</vram>').replace('msxconfig2','msxconfig2').replace('<type>MSX2</type>','<type>MSX</type>')
+    return re.sub(r'<RTC.*?</RTC>','',x,flags=re.S).replace('num="4" type="O"/><io base="0x98" num="2" type="I"/><version>TMS','num="2" type="IO"/><version>TMS')
 def arabic(): # Yamaha AX350II: slot 0 expanded with an Arabic ROM in 0-1, sub ROM and disk in 3-1, RAM in 3-2
     f=lambda n:hashlib.sha1(open(os.path.join(roms,n+'.rom'),'rb').read()).hexdigest()
     x=xml('3-2','3-1',128,None,None,(f('ax350ii_basic-bios2'),f('ax350ii_msx2sub')))
@@ -131,7 +135,7 @@ proc num {n} { # GRAPH, then a digit
   after time 0.3 "keymatrixdown [expr {$n/8}] [expr {1<<($n%8)}]"
   after time 0.45 "keymatrixup [expr {$n/8}] [expr {1<<($n%8)}]"
 }
-proc pic {n} {set r [debug read_block {VDP regs} 0 24]; binary scan $r H* h; log "=pic $n [zlib crc32 [debug read_block {physical VRAM} 0 0x20000]] $h"}
+proc pic {n} {set r [debug read_block {VDP regs} 0 [expr {[debug size {VDP regs}]>24?24:[debug size {VDP regs}]}]]; binary scan $r H* h; log "=pic $n [zlib crc32 [debug read_block {physical VRAM} 0 [debug size {physical VRAM}]]] $h"}
 proc stop {} {
   keymatrixdown 6 2; after time 0.1 {keymatrixdown 7 16}
   after time 0.3 {keymatrixup 7 16; keymatrixup 6 2}
@@ -139,10 +143,10 @@ proc stop {} {
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
 # several computers: each gets its own A and its own picture, SCREEN 8 and 7 use all 128 KB of video memory
-def nsteps(n):
+def nsteps(n,one=False):
     t=[(12,'install'),(6+3*n,'scr start'),(0,'say A=1')]
     pic={2:(8,'LINE(0,0)-(255,211),28,BF'),3:(7,'LINE(0,0)-(511,211),9,BF'),4:(5,'LINE(0,0)-(255,211),5,BF'),5:(8,'LINE(0,0)-(255,211),224,BF'),6:(6,'LINE(0,0)-(511,211),2,BF')}
-    for k in range(2,n+1):t+=[(2,'num %d'%k),(8,'say {5 A=%d}'%(k*11)),(3,'say {10 SCREEN %d:SET PAGE 1,1:CLS:%s:SET PAGE 0,0:%s}'%(pic[k][0],pic[k][1],pic[k][1])),(10,'say {20 I$=INPUT$(1):SCREEN 0}'),(5,'say RUN'),(6,'pic %d.a'%k)]
+    for k in range(2,n+1):t+=[(2,'num %d'%k),(8,'say {5 A=%d}'%(k*11)),(3,'say {10 SCREEN %d:SET PAGE 1,1:CLS:%s:SET PAGE 0,0:%s}'%(pic[k][0],pic[k][1],pic[k][1]) if not one else 'say {10 SCREEN 2:LINE(0,0)-(255,191),%d,BF}'%(k+1)),(10,'say {20 I$=INPUT$(1):SCREEN 0}'),(5,'say RUN'),(6,'pic %d.a'%k)]
     t+=[(0,'num 1'),(8,'say {?"<";A;">"}'),(3,'scr c1')]
     for k in range(n,1,-1):t+=[(0,'num %d'%k),(8,'pic %d.b'%k)]
     for k in range(2,n+1):t+=[(0,'num %d'%k),(8,'type Z'),(3,'say {?"<";A;">"}'),(3,'scr c%d'%k)]
@@ -150,15 +154,16 @@ def nsteps(n):
     t+=[(0,'num 1'),(8,'say A=71'),(2,'key 0x20'),(7,'say A=72'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr'),(0,'key 0x02'),(8,'say {?"<";A;">"}'),(3,'scr copy'),(0,'key 0x02'),(8,'say A=73'),(2,'num %d'%(n+1)),(8,'num 1'),(2,'say {}'),(4,'say {?"<";A;">"}'),(3,'scr same')]
     return t+[(0,'fin')]
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage','many') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version7.0'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage','many','no') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version7.0'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind in('arabic','slot0') else xml(*cfg[:6]))
+        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind in('arabic','slot0') else msx1(xml(*cfg[:6])) if len(cfg)>5 and cfg[5]==MSX1 else xml(*cfg[:6]))
         h=lambda b:' '.join(str(x) for x in b)
         t=TCL.replace('@LOG@',d+'/log').replace('@INT@',h(INT)).replace('@RDS@',h(RDS)).replace('@BDO@',h(BDO)).replace('@COM@',h(com))
         if kind=='many':t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 %d 13}'%(48+cfg[6]))
+        if name.startswith('MSX1'):t+='set ::mb [debug set_bp 1 {} {debug remove_bp $::mb; foreach {a b} {0xFC 3 0xFD 2 0xFE 1 0xFF 0} {debug write ioports $a $b}; log mapper}]\n' # an MSX1 BIOS does not, the cartridge has to
         if name.startswith('DCV V'):t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 86 13}')
         if dos:
             os.mkdir(d+'/disk');t+='diska {%s/disk}\n'%d
@@ -169,7 +174,7 @@ def run(it):
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS,'many':nsteps(cfg[6]) if kind=='many' else None}.get(kind,XSTEPS if kind=='damage' else STEPS[:-1]+RSTEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS,'no':[(12,'install'),(10,'scr start'),(0,'fin')],'many':nsteps(cfg[6],cfg[5]==MSX1) if kind=='many' else None}.get(kind,XSTEPS if kind=='damage' else STEPS[:-1]+RSTEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
         try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=240);err=p.stderr
@@ -188,9 +193,10 @@ def run(it):
         n=5 if name.startswith('DCV V') else 7;got=re.findall(r'^=modes (.*)',log,re.M);o=re.findall('^=other (.*)',log,re.M)
         want(got==[' '.join(['0']*n+['5']*(13-n))],'errors by mode: %s'%got);want(len(o)==4 and len(set(o))==1,'the other computer changed: %s'%o)
         want('Illegalfunctioncall' in sq('refused'),'expression refused');want(val('comma')=='5','SCREEN ,2');want(val('two')=='6','swap still works');return name,bad
+    if kind=='no':want('MSX-1needs256KB' in sq('start'),'refused: '+sq('start')[-200:]);return name,bad
     if kind=='many':
         n=cfg[6];want(ver in sq('start') and 'Thisiscomputer1of%d'%n in sq('start'),'start message');want(val('c1')=='1','computer 1: %s'%val('c1'))
-        p={k:v[:-14]+v[-12:] for k,v in re.findall(r'^=pic (\S+) (.*)',log,re.M)} # not register 17, the pointer
+        p={k:v[:-14]+v[-12:] if cfg[5]!=MSX1 else v for k,v in re.findall(r'^=pic (\S+) (.*)',log,re.M)} # not register 17, the pointer
         for k in range(2,n+1):want(val('c%d'%k)==str(k*11),'computer %d: %s'%(k,val('c%d'%k)));want('%d.a'%k in p and p['%d.a'%k]==p.get('%d.b'%k),'picture %d: %s, %s'%(k,p.get('%d.a'%k),p.get('%d.b'%k)))
         want(len(set(v.split()[0] for v in p.values()))==n-1,'pictures differ')
         for q,x in(('retr','71'),('copy','71'),('same','73')):want(val(q)==x,'%s: %s, not %s'%(q,val(q),x))
@@ -228,6 +234,10 @@ if __name__=='__main__':
     all_.update(VCASES)
     all_.update({'many: 2 with 256 KB':('3-2','3-0',256,None,'many',(BIOS,SUB),2),'many: 3 with 512 KB, not expanded':('2','3-0',512,None,'many',(BIOS,SUB),3),'many: 3 with 512 KB in 1-2':('1-2','3-0',512,None,'many',(BIOS,SUB),3),
      'many: 6 with 1 MB':('1-2','3-0',1024,None,'many',(BIOS,SUB),6)})
+    if MSX1[0] in have:
+        all_.update({'MSX1: %d with %d KB in %s'%(n,kb,q):(q,'3-1',kb,None,'many',MSX1,n) for n,kb,q in((3,256,'3-2'),(6,512,'1-3'),(8,1024,'1-2'),(6,512,'2'))})
+        all_.update({'MSX1: refused with %d KB'%kb:('3-2','3-1',kb,None,'no',MSX1) for kb in(64,128)})
+        if os.environ.get('DOSDIR'):all_['MSX1: MSX-DOS session with 512 KB']=('1-3','3-0',512,'3-1','session',MSX1)
     if plus:all_['many: 3 on MSX2+']=('1-3','3-1',512,None,'many',MSX2P,3)
     if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'SCREEN modes on MSX2+':('3-2','3-1',128,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
     if os.environ.get('DOSDIR'):

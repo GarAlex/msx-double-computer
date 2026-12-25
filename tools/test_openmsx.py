@@ -125,21 +125,40 @@ proc key {m} { # GRAPH, then the given key of row 6
   after time 0.3 "keymatrixdown 6 $m"
   after time 0.45 "keymatrixup 6 $m"
 }
+proc num {n} { # GRAPH, then a digit
+  keymatrixdown 6 4
+  after time 0.15 {keymatrixup 6 4}
+  after time 0.3 "keymatrixdown [expr {$n/8}] [expr {1<<($n%8)}]"
+  after time 0.45 "keymatrixup [expr {$n/8}] [expr {1<<($n%8)}]"
+}
+proc pic {n} {set r [debug read_block {VDP regs} 0 24]; binary scan $r H* h; log "=pic $n [zlib crc32 [debug read_block {physical VRAM} 0 0x20000]] $h"}
 proc stop {} {
   keymatrixdown 6 2; after time 0.1 {keymatrixdown 7 16}
   after time 0.3 {keymatrixup 7 16; keymatrixup 6 2}
 }
 proc fin {} {log "=vars [debug read memory 0xFDCC] [debug read memory 0xFAFC]"; log "=done"; exit}
 '''
+# several computers: each gets its own A and its own picture, SCREEN 8 and 7 use all 128 KB of video memory
+def nsteps(n):
+    t=[(12,'install'),(6+3*n,'scr start'),(0,'say A=1')]
+    pic={2:(8,'LINE(0,0)-(255,211),28,BF'),3:(7,'LINE(0,0)-(511,211),9,BF'),4:(5,'LINE(0,0)-(255,211),5,BF'),5:(8,'LINE(0,0)-(255,211),224,BF'),6:(6,'LINE(0,0)-(511,211),2,BF')}
+    for k in range(2,n+1):t+=[(2,'num %d'%k),(8,'say {5 A=%d}'%(k*11)),(3,'say {10 SCREEN %d:SET PAGE 1,1:CLS:%s:SET PAGE 0,0:%s}'%(pic[k][0],pic[k][1],pic[k][1])),(10,'say {20 I$=INPUT$(1):SCREEN 0}'),(5,'say RUN'),(6,'pic %d.a'%k)]
+    t+=[(0,'num 1'),(8,'say {?"<";A;">"}'),(3,'scr c1')]
+    for k in range(n,1,-1):t+=[(0,'num %d'%k),(8,'pic %d.b'%k)]
+    for k in range(2,n+1):t+=[(0,'num %d'%k),(8,'type Z'),(3,'say {?"<";A;">"}'),(3,'scr c%d'%k)]
+    # copy to the last one, change, retrieve; back; a number that does not exist
+    t+=[(0,'num 1'),(8,'say A=71'),(2,'key 0x20'),(7,'say A=72'),(2,'key 0x40'),(7,'say {?"<";A;">"}'),(3,'scr retr'),(0,'key 0x02'),(8,'say {?"<";A;">"}'),(3,'scr copy'),(0,'key 0x02'),(8,'say A=73'),(2,'num %d'%(n+1)),(8,'num 1'),(2,'say {}'),(4,'say {?"<";A;">"}'),(3,'scr same')]
+    return t+[(0,'fin')]
 def run(it):
-    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version6.0'
+    name,cfg=it;ram,sub,kb=cfg[:3];kind=cfg[4] if len(cfg)>4 else None;dos=None if kind in('modes','damage','many') else kind;v=name.startswith('DCV');com=read('DCV.COM' if v else 'DC.COM');ver='version7.0'
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(d+'/share/machines');os.makedirs(d+'/share/systemroms')
         for f in os.listdir(roms):
             if f.lower().endswith('.rom'):shutil.copyfile(os.path.join(roms,f),d+'/share/systemroms/'+f)
-        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind in('arabic','slot0') else xml(*cfg))
+        open(d+'/share/machines/DCT.xml','w').write(arabic() if kind in('arabic','slot0') else xml(*cfg[:6]))
         h=lambda b:' '.join(str(x) for x in b)
         t=TCL.replace('@LOG@',d+'/log').replace('@INT@',h(INT)).replace('@RDS@',h(RDS)).replace('@BDO@',h(BDO)).replace('@COM@',h(com))
+        if kind=='many':t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 %d 13}'%(48+cfg[6]))
         if name.startswith('DCV V'):t=t.replace('wr 0x80 {0 13}','wr 0x80 {2 32 86 13}')
         if dos:
             os.mkdir(d+'/disk');t+='diska {%s/disk}\n'%d
@@ -150,10 +169,10 @@ def run(it):
                 for f in('COMMAND.COM','LCMAIN.COM'):open(d+'/disk/'+f,'wb').write(shell(com)) # both names are in use
             open(d+'/disk/DC.COM','wb').write(com)
         now=0
-        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS}.get(kind,XSTEPS if kind=='damage' else STEPS[:-1]+RSTEPS):
+        for w,a in {'session':DSTEPS,'shell':SSTEPS,'modes':MSTEPS,'arabic':ASTEPS,'slot0':BSTEPS,'many':nsteps(cfg[6]) if kind=='many' else None}.get(kind,XSTEPS if kind=='damage' else STEPS[:-1]+RSTEPS):
             now+=w+0.6;t+='after time %.1f {%s}\n'%(now,a)
         open(d+'/t.tcl','w').write(t)
-        try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=100);err=p.stderr
+        try:p=subprocess.run([exe,'-machine','DCT','-script',d+'/t.tcl'],env={**os.environ,'OPENMSX_HOME':d},capture_output=True,text=True,timeout=240);err=p.stderr
         except subprocess.TimeoutExpired:err='timeout'
         log=open(d+'/log').read() if os.path.exists(d+'/log') else ''
     s={m[1]:m[2] for m in re.finditer(r'^=(\w+)\n(.*?)^=end',log,re.S|re.M)}
@@ -169,6 +188,13 @@ def run(it):
         n=5 if name.startswith('DCV V') else 7;got=re.findall(r'^=modes (.*)',log,re.M);o=re.findall('^=other (.*)',log,re.M)
         want(got==[' '.join(['0']*n+['5']*(13-n))],'errors by mode: %s'%got);want(len(o)==4 and len(set(o))==1,'the other computer changed: %s'%o)
         want('Illegalfunctioncall' in sq('refused'),'expression refused');want(val('comma')=='5','SCREEN ,2');want(val('two')=='6','swap still works');return name,bad
+    if kind=='many':
+        n=cfg[6];want(ver in sq('start') and 'Thisiscomputer1of%d'%n in sq('start'),'start message');want(val('c1')=='1','computer 1: %s'%val('c1'))
+        p={k:v[:-14]+v[-12:] for k,v in re.findall(r'^=pic (\S+) (.*)',log,re.M)} # not register 17, the pointer
+        for k in range(2,n+1):want(val('c%d'%k)==str(k*11),'computer %d: %s'%(k,val('c%d'%k)));want('%d.a'%k in p and p['%d.a'%k]==p.get('%d.b'%k),'picture %d: %s, %s'%(k,p.get('%d.a'%k),p.get('%d.b'%k)))
+        want(len(set(v.split()[0] for v in p.values()))==n-1,'pictures differ')
+        for q,x in(('retr','71'),('copy','71'),('same','73')):want(val(q)==x,'%s: %s, not %s'%(q,val(q),x))
+        return name,bad
     if kind=='damage':
         o=re.findall('^=other (.*)',log,re.M);want(len(o)==4 and len(set(o))==1,'the other computer changed: %s'%o);want(val('one')=='1','BASIC goes on');return name,bad
     if dos=='slot0':
@@ -200,6 +226,9 @@ if __name__=='__main__':
     all_=dict(CASES)
     have={hashlib.sha1(open(os.path.join(roms,x),'rb').read()).hexdigest() for x in os.listdir(roms)};plus=set(MSX2P)<=have
     all_.update(VCASES)
+    all_.update({'many: 2 with 256 KB':('3-2','3-0',256,None,'many',(BIOS,SUB),2),'many: 3 with 512 KB, not expanded':('2','3-0',512,None,'many',(BIOS,SUB),3),'many: 3 with 512 KB in 1-2':('1-2','3-0',512,None,'many',(BIOS,SUB),3),
+     'many: 6 with 1 MB':('1-2','3-0',1024,None,'many',(BIOS,SUB),6)})
+    if plus:all_['many: 3 on MSX2+']=('1-3','3-1',512,None,'many',MSX2P,3)
     if plus:all_.update({'DCV MSX2+, 3-0':('3-0','3-1',64,None,None,MSX2P),'DCV MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P),'SCREEN modes on MSX2+':('3-2','3-1',128,None,'modes',MSX2P),'DCV V MSX2+ SCREEN modes':('3-0','3-1',64,None,'modes',MSX2P)})
     if os.environ.get('DOSDIR'):
         all_.update(DOS);all_.update(VDOS)

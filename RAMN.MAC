@@ -1,0 +1,644 @@
+; Double Computer 7.0 - the method for 256 KB of mapped RAM or more: 2 to 6 computers,
+; each with all 128 KB of video memory.
+;
+; The running computer has mapper pages 0-3 and the whole video memory. Every other
+; computer sleeps in a place of 12 mapper pages, place k = 0 to 4 from page 4 + 12*k:
+; its RAM, page 3 first, and its video memory. Going to a computer exchanges the running one
+; with that place. So a computer is not always in the same place: HOLD says who is where.
+;
+; Part 1 is in page 3 of the running computer, part 2 in the same addresses of mapper
+; page 4, as in RAM1.MAC, which explains more. Neither is exchanged. The table is in part 2.
+
+	INCLUDE	DCDEF.MAC
+
+FLAGS		EQU	F_MAP+F_MANY
+IDWORD		EQU	40h	;see H_ID
+PLACES		EQU	5
+LASTK		EQU	RETR	;last hotkey
+CHUNK		EQU	64	;a multiple of 16
+
+L_VARS		EQU	5
+VARS		EQU	LIMIT-L_VARS
+BUF		EQU	0FB41h	;PLAY voice tables, used only during an exchange
+PSGSAV		EQU	BUF+CHUNK
+SP_POINT	EQU	PSGSAV+16
+PPISAV		EQU	SP_POINT+2
+SLTSAV		EQU	PPISAV+1	;slot 0 register
+RG25SAV		EQU	0FFFAh	;MSX2+
+	.z80
+
+P0	EQU	$		;the header, see DCDEF.MAC
+	DW	PEND-P0
+	DB	FLAGS
+	DW	IDWORD
+	JP	CHECK
+	JP	INSTALL
+	JP	FILL
+	DW	PROGRAM,OLDKEY,TICK,OLDINT,CHGE,OLDCHG,GUARD,DOIT,MESS
+
+; Copy part 1 to its place, and part 2 if no sleeping computers are kept
+INSTALL:
+	CALL	SET2
+	LD	HL,S
+	LD	DE,PROGRAM
+	LD	BC,LEN
+	LDIR
+	LD	HL,SV
+	LD	DE,VARS
+	LD	BC,L_VARS
+	LDIR
+	LD	A,(V_NUM)
+	LD	(P_NUM),A
+	LD	A,(V_SEC)
+	LD	(P_SEC),A
+	LD	A,(V_PRIM)
+	LD	(P_PRIM),A
+	LD	A,(V_EXP)
+	OR	A
+	JR	NZ,EXPANDED
+	LD	HL,0		;not expanded: FFFFh is plain RAM,
+	LD	(P_SW1),HL	; so remove the writes to it
+	LD	(P_SW1+1),HL
+	LD	(P_SW2),HL
+	LD	(P_SW2+1),HL
+EXPANDED:
+	LD	A,(V_REST)
+	OR	A
+	RET	NZ
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,S2
+	LD	DE,PART2
+	LD	BC,LEN2
+	LDIR
+	LD	A,(V_NUM)
+	LD	(S_NUM),A
+	JR	PAGE1
+
+; Set the values in part 2, before it is copied or compared
+SET2:
+	LD	HL,(H_ID)
+	LD	(I_ID),HL
+	LD	A,(V_PRIM)
+	LD	E,A		;page 3 to slot 0 and back, see SLOT0
+	AND	3Fh
+	LD	D,A
+	LD	(I_S0),DE
+	LD	A,(EXPTBL)
+	OR	A
+	JP	M,SLOT0X
+	LD	HL,0		;slot 0 not expanded: remove the write
+	LD	(I_SW0),HL
+	LD	(I_SW0+1),HL
+SLOT0X:
+	LD	A,(EXPTBL)	;ROM version: 2 or more = there are registers 25 to 27
+	LD	HL,002Dh
+	CALL	RDSLT
+	DI
+	CP	2
+	RET	NC
+	LD	HL,0
+	LD	(I_2P),HL
+	LD	(I_2P+1),HL
+	RET
+
+; Z = the sleeping computers are there, from this version, and there is room for them
+CHECK:
+	CALL	SET2
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	HL,(PART2)
+	LD	DE,(H_ID)
+	OR	A
+	SBC	HL,DE
+	JR	NZ,PAGE1
+	LD	HL,PART2E-PART2+S2
+	LD	DE,PART2E
+	LD	BC,LEN2-PART2E+PART2
+SAME:
+	LD	A,(DE)
+	INC	DE
+	CPI
+	JR	NZ,PAGE1
+	JP	PE,SAME
+	LD	A,(S_NUM)
+	LD	(V_NUM),A
+	LD	B,A
+	LD	A,(V_MAX)
+	SUB	B
+	SBC	A,A		;Z = V_MAX is not less
+PAGE1:
+	LD	A,1		;keeps the flags
+	OUT	(0FEh),A
+	RET
+
+; The hooks are ready: make the other computers, all start from here. A copy that runs for
+; the first time comes back from DOIT too, then it is not computer 1 and must not go on.
+; Kept computers (V_REST) stay as they are.
+FILL:
+	LD	A,(V_REST)
+	OR	A
+	JR	NZ,FILLED
+	LD	A,(V_NUM)
+	DEC	A
+FILL1:
+	DEC	A
+	PUSH	AF
+	DI
+	LD	C,A
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	A,C
+	LD	(S_LAST),A
+	CALL	PAGE1
+	LD	A,COPY
+	CALL	DOIT
+	CALL	WHO
+	LD	C,A
+	POP	AF
+	DEC	C
+	JR	NZ,FILLED
+	OR	A
+	JR	NZ,FILL1
+FILLED:
+	CALL	WHO		;for the message
+	ADD	A,'0'
+	LD	(MES1),A
+	LD	A,(V_NUM)
+	ADD	A,'0'
+	LD	(MES2),A
+	LD	(MES3),A
+	RET
+
+WHO:
+	DI
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	LD	A,(S_CUR)
+	PUSH	AF
+	CALL	PAGE1
+	POP	AF
+	RET
+
+MESS:
+	DB	'This is computer '
+MES1:	DB	'1 of '
+MES2:	DB	'2',0Dh,0Ah
+	DB	'GO TO computer 1 to '
+MES3:	DB	'2  <GRAPH><its number>',0Dh,0Ah
+	DB	'GO BACK to the last one <GRAPH><CTRL>',0Dh,0Ah
+	DB	'COPY to the last one    <GRAPH><F1>',0Dh,0Ah
+	DB	'RETRIEVE from it        <GRAPH><F2>',0Dh,0Ah,'$'
+
+S	EQU	$
+
+	.phase	DEST
+
+PROGRAM:
+	PUSH	HL
+	LD	HL,LAST
+	LD	B,A
+	LD	A,(HL)		;the key before this one
+	LD	(HL),B
+	POP	HL
+	CP	50		;GRAPH
+	JR	NZ,PASS
+	LD	A,B
+	CP	COPY
+	JR	Z,ASK
+	CP	SWAP
+	JR	Z,ASK
+	LD	B,SWAP		;hide the other keys from the program, they would type
+	DEC	A		;key number of a digit = the digit
+	CP	2
+P_NUM	EQU	$-1		;number of computers
+	INC	A		;keeps the carry
+	JR	C,ASK
+	CP	LASTK+1
+	JR	NC,OLDKEY
+	CP	COPYF
+	JR	NC,ASK
+	JR	OLDKEY
+PASS:
+	LD	A,B
+OLDKEY:
+	DS	5,0C9h
+
+; Remember the request. The same keys again: do not wait.
+ASK:
+	PUSH	HL
+	LD	HL,WHAT
+	CP	(HL)
+	LD	(HL),A
+	POP	HL
+	JR	NZ,PASS
+; A = 1 to 6: go to that computer. SWAP, COPY, RETR: with the last place
+DOIT:
+; All computers stop and go on with the same stack frame. The BIOS calls
+; H.KEYC with interrupts on and H.KEYI with them off, so keep that state too.
+	PUSH	AF
+	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+	LD	C,A
+	LD	A,I		;P/V = interrupts on
+	DI
+	PUSH	AF
+	XOR	A
+	LD	(WHAT),A
+	IN	A,(0A8h)
+	PUSH	AF
+	LD	A,(SSLOT)
+	CPL
+	PUSH	AF
+	LD	(SP_POINT),SP
+	LD	A,0
+P_SEC	EQU	$-1
+P_SW1:
+	LD	(SSLOT),A
+	LD	A,0
+P_PRIM	EQU	$-1
+	OUT	(0A8h),A
+	LD	A,SLEEP
+	OUT	(0FEh),A
+	JP	PART2E		;C = request
+RDONE:
+	LD	A,1
+	OUT	(0FEh),A
+	LD	SP,(SP_POINT)
+	POP	AF
+P_SW2:
+	LD	(SSLOT),A
+	POP	AF
+	OUT	(0A8h),A
+	POP	AF
+	JP	PO,NOINT
+	EI
+NOINT:
+	POP	HL
+	POP	DE
+	POP	BC
+	POP	AF
+GUARD:				;SCREEN statement: every mode is possible
+	RET
+
+TICK:
+	LD	HL,(PUTPNT)	;the program waits in CHGET if nothing came
+	LD	DE,(WAITP)	; since CHGET began
+	OR	A
+	SBC	HL,DE
+	LD	HL,WHAT
+	LD	A,(HL)
+	INC	HL		;DELAY
+	JR	NZ,BUSY
+	OR	A
+	JR	Z,BUSY
+	DEC	(HL)
+	JR	NZ,OLDINT
+	CALL	DOIT
+BUSY:
+	LD	(HL),WAIT
+OLDINT:
+	DS	5,0C9h
+
+; Start of CHGET
+CHGE:
+	PUSH	HL
+	LD	HL,(GETPNT)
+	LD	(WAITP),HL
+	POP	HL
+OLDCHG:
+	DS	5,0C9h
+
+; CHUNK bytes: VRAM to (HL), (HL) to VRAM, (HL) to (DE). Unrolled for speed: 18 cycles for
+; a byte, not 23. The screen is off, so the video chip can follow.
+VIN:
+	REPT	16
+	INI
+	ENDM
+	JP	NZ,VIN
+	RET
+VOUT:
+	REPT	16
+	OUTI
+	ENDM
+	JP	NZ,VOUT
+	RET
+COPYB:
+	REPT	16
+	LDI
+	ENDM
+	JP	PE,COPYB
+	RET
+
+; The next routines belong to part 2, there is no room for them there
+
+; B registers from C on, from (HL)
+REGS:
+	LD	A,(HL)
+	CALL	VDP
+	INC	HL
+	INC	C
+	DJNZ	REGS
+	RET
+
+; Exchange or copy BC bytes at HL, a window in page 0 on this computer, with the
+; same place in page 1, the other computer
+MOVE:
+	PUSH	DE
+	LD	D,H
+	LD	E,L
+	SET	6,D
+	CALL	ISSWAP
+	JR	Z,MSWAP
+	JR	C,MCOPY
+	EX	DE,HL
+MCOPY:
+	LDIR
+	POP	DE
+	RET
+MSWAP:
+	LD	A,(DE)
+	LDI
+	DEC	HL
+	LD	(HL),A
+	INC	HL
+	JP	PE,MSWAP
+	POP	DE
+	RET
+
+; VRAM address: block BLK, HL = 4000h to 7FFFh in it. So bit 6 of H already means write
+RDADR:
+	LD	A,H
+	AND	3Fh
+	JR	ADR
+WRADR:
+	LD	A,H
+ADR:
+	PUSH	AF
+	LD	A,(BLK)
+	OUT	(99h),A
+	LD	A,8Eh
+	OUT	(99h),A
+	LD	A,L
+	OUT	(99h),A
+	POP	AF
+	OUT	(99h),A
+	LD	BC,98h+256*CHUNK
+	RET
+
+VDP:
+	OUT	(99h),A
+	LD	A,C
+	OR	80h
+	OUT	(99h),A
+	RET
+
+TOP	EQU	$
+
+	.dephase
+
+LEN	EQU	$-S
+SV	EQU	$
+
+	.phase	VARS
+
+LAST:	DB	0
+WHAT:	DB	0
+DELAY:	DB	WAIT
+WAITP:	DW	0
+
+	.dephase
+
+S2	EQU	$
+
+; Part 2. It runs in page 2, from mapper page 4. Interrupts are off
+; and all pages are RAM. Its variables and stack are not exchanged.
+	.phase	DEST-4000h
+
+PART2:
+	DW	IDWORD
+S_CUR:	DB	1		;number of the running computer
+S_LAST:	DB	0		;place used last: the computer before this one
+S_NUM:	DB	2		;how many there are
+HOLD:	DB	2,3,4,5,6	;which computer is in each place
+
+PART2E:
+	LD	SP,STACK2
+	LD	A,C
+	CP	9
+	JR	NC,NOTNUM
+	LD	HL,S_CUR
+	CP	(HL)
+	JP	Z,RDONE		;we are there
+	LD	HL,HOLD
+	LD	BC,PLACES
+	CPIR
+	LD	A,PLACES-1
+	SUB	C
+	LD	(S_LAST),A
+	LD	A,SWAP
+NOTNUM:
+	CP	COPYF
+	JR	NZ,NOTF1
+	LD	A,COPY
+NOTF1:
+	LD	(REQ),A
+	LD	A,(S_LAST)
+	LD	E,A
+	LD	D,0
+	LD	HL,HOLD
+	ADD	HL,DE
+	LD	C,A		;first page: 4 + 12 * place
+	ADD	A,A
+	ADD	A,C
+	INC	A
+	ADD	A,A
+	ADD	A,A
+	LD	(FIRSTP),A
+	CALL	ISSWAP
+	LD	A,(S_CUR)
+	JR	NZ,NOTSW
+	LD	C,(HL)
+	LD	(HL),A
+	LD	A,C
+	LD	(S_CUR),A
+NOTSW:
+	CALL	SLOT0
+	LD	A,(SSLOT)
+	OUT	(C),E
+	CPL
+	LD	(SLTSAV),A
+	IN	A,(0AAh)	;CAPS light
+	LD	(PPISAV),A
+	LD	HL,PSGSAV
+	LD	BC,10A2h	;all 16: the CODE light is in register 15
+PSG1:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	INI
+	JR	NZ,PSG1
+
+	LD	E,3
+RLOOP:
+	LD	A,E
+	OUT	(0FCh),A
+	LD	HL,FIRSTP
+	ADD	A,(HL)
+	OUT	(0FDh),A
+	LD	HL,0
+	LD	BC,4000h
+	LD	A,E
+	OR	A
+	JR	NZ,RLAST
+	LD	BC,DEST-0C000h	;page 3: leave out the program
+	CALL	MOVE
+	LD	HL,VARS-0C000h
+	LD	BC,0-VARS
+RLAST:
+	CALL	MOVE
+	DEC	E
+	JP	P,RLOOP
+
+	LD	A,3
+	OUT	(0FCh),A
+	LD	A,(SLTSAV)	;of the computer that goes on
+	CALL	SLOT0
+P_SW0:
+	LD	(SSLOT),A
+	OUT	(C),E
+
+; Let the video chip finish its command, at most a second: it can also be waiting for data
+	LD	A,2
+	LD	C,15
+	CALL	VDP
+	LD	D,A		;DE = 82xxh: enough
+WCE:
+	DEC	DE
+	LD	A,D
+	OR	E
+	JR	Z,WCEND
+	IN	A,(99h)
+	RRCA
+	JR	C,WCE
+WCEND:
+	XOR	A
+	LD	C,46		;stop
+	CALL	VDP
+	XOR	A		;SCREEN 7 and 8 have another order of the addresses,
+	LD	C,A		; so leave them,
+	CALL	VDP
+	XOR	A
+	INC	C
+	CALL	VDP		; and screen off
+
+	LD	A,8
+VBLK:
+	DEC	A
+	LD	(BLK),A
+	LD	HL,FIRSTP
+	ADD	A,(HL)
+	ADD	A,4
+	OUT	(0FDh),A
+	LD	HL,4000h
+VCH:
+	CALL	ISSWAP
+	PUSH	HL
+	JR	Z,VSWAP
+	JR	NC,VRETR
+	CALL	RDADR		;copy: only read the screen
+	CALL	VIN
+	JR	VNEXT
+VRETR:
+	CALL	WRADR		;retrieve: only write it
+	CALL	VOUT
+	JR	VNEXT
+VSWAP:
+	CALL	RDADR
+	LD	HL,BUF
+	CALL	VIN
+	POP	HL
+	PUSH	HL
+	CALL	WRADR
+	CALL	VOUT
+	POP	DE
+	PUSH	DE
+	LD	HL,BUF
+	LD	BC,CHUNK
+	CALL	COPYB
+VNEXT:
+	POP	HL
+	LD	BC,CHUNK
+	ADD	HL,BC
+	BIT	7,H
+	JR	Z,VCH
+	LD	A,(BLK)
+	OR	A
+	JR	NZ,VBLK
+	LD	A,2
+	OUT	(0FDh),A
+
+	LD	HL,RG0SAV
+	LD	BC,800h
+	CALL	REGS
+	LD	HL,RG8SAV
+	LD	B,16
+	CALL	REGS
+	LD	HL,RG25SAV
+	LD	BC,319h
+P_2P:
+	CALL	REGS
+
+	LD	HL,PSGSAV
+	LD	BC,10A1h
+PSG2:
+	LD	A,B
+	DEC	A
+	OUT	(0A0h),A
+	OUTI
+	JR	NZ,PSG2
+	LD	A,(PPISAV)
+	OUT	(0AAh),A
+	JP	RDONE
+
+ISSWAP:
+	LD	A,(REQ)
+	CP	SWAP
+	RET
+
+; Page 3 to slot 0, see RAM2.MAC. OUT (C),E ends it
+SLOT0:
+	LD	DE,0
+P_S0	EQU	$-2
+	LD	C,0A8h
+	OUT	(C),D
+	RET
+
+TOP2	EQU	$
+
+; Used only while part 2 runs
+STACK2	EQU	VARS-4000h	;down from here
+L_STACK	EQU	6
+REQ	EQU	STACK2-L_STACK-1
+FIRSTP	EQU	REQ-1		;first mapper page of the place
+BLK	EQU	FIRSTP-1	;block of video memory
+
+	.dephase
+
+LEN2	EQU	$-S2
+I_ID	EQU	S2
+I_S0	EQU	P_S0-PART2+S2
+I_SW0	EQU	P_SW0-PART2+S2
+I_2P	EQU	P_2P-PART2+S2
+
+	IF	TOP GT VARS
+	.ERROR TOO LONG
+	ENDIF
+	IF	TOP2 GT BLK
+	.ERROR TOO LONG 2
+	ENDIF
+
+PEND	EQU	$
+
+	END

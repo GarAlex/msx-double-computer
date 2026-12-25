@@ -7,6 +7,46 @@ other computer sleeps there, with only 64 KB of RAM it sleeps in video memory.
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
 
+## Version 7.0: up to six computers
+
+With 256 KB of mapped RAM or more, each computer has all 128 KB of video memory, so programs can use every screen mode,
+also SCREEN 7, 8 and 10 to 12. Idea by Ted Chary: the video memory of the sleeping computers is only stored in the mapper.
+
+| Mapper | Computers |
+|---|---|
+| 256 KB | 2 |
+| 512 KB | 3 |
+| 1 MB and more | 6 |
+
+| Command | |
+|---|---|
+| `DC` | two computers |
+| `DC 3` | three. If the memory is too small, DC says how many fit |
+| `DC R` | keeps the sleeping computers after a restart, as many as there were |
+
+| Keys | |
+|---|---|
+| GRAPH then 1 to 6 | go to that computer. A number that does not exist is typed as usual |
+| GRAPH then CTRL | go back to the computer before this one |
+| GRAPH then F1 or SHIFT, copy | this computer to the last one |
+| GRAPH then F2, retrieve | the last one to this computer |
+
+With two computers the keys work as in 6.0. The loader takes the methods of 6.0 on smaller machines, with `V`, and with a file
+name for the disk keys: these are for two computers.
+
+**Drive C: of Nike-DOS.** Nike-DOS 3.62 gives all of a big mapper to `C:`, so DC asks to make it smaller. `DISK 4 0` leaves
+room for three computers with 512 KB and five with 1 MB, `DISK 0 7` for six. Set the size before DC: `DISK` erases `C:`. Older versions of
+Nike-DOS with the RAM disk built in are not noticed.
+
+A `C:` in the mapper is shared by all computers, but each has its own list of free space. So write to it from one computer
+only: another one would write over the new files. A `C:` in video memory (`DISK 0 7`) is different: each computer has its own.
+
+`DC R` does not go together with such a `C:`. Nike-DOS makes a new `C:` at the restart, in the memory of computer 2.
+Remove `VDISK` from `CONFIG.SYS` to use it.
+
+In openMSX a switch takes 3.5 seconds, a copy or retrieve 1.3. The palette is not saved, as before. Tested only in openMSX
+so far: 256 KB, 512 KB and 1 MB, MSX2 and MSX2+, SCREEN 5 to 8 and 12, with Nike-DOS 3.62.
+
 ## Version 6.0
 
 A rebuild meant to run on any MSX2 with enough memory, not only the Yamaha:
@@ -51,11 +91,12 @@ header, which is described in `DCDEF.MAC`:
 
 | Part | Sources | Method |
 |---|---|---|
+| `RAMN.MAC` | | 256 KB of mapped RAM or more, 2 to 6 computers |
 | `RAMP.MAC` | `RAM1`, `RAM2`, `RAM3` | mapped RAM |
 | `RAMD.MAC` | the same with `DISK1` and `DISK2` in between | mapped RAM with disk keys |
 | `VID.MAC` | | video memory |
 
-A new method, for example for MSX1 with a memory mapper or for more than two computers, is
+A new method, for example for MSX1 with a memory mapper, is
 a new part and one more line in `tools/build.py`. If it needs a check that does not exist yet, that
 goes into the loader, with a flag in the header. So far the loader itself refuses MSX1 and
 machines with less than 128 KB of video memory.
@@ -261,19 +302,19 @@ The branch `legacy` ends with the original versions, before the rebuild. Each on
   there is no room for hotkeys
 - MSX1 with a bigger mapper: the other computer's 16 KB of video memory would go to RAM
   too, so it needs at least 144 KB, in practice 256 KB
-- More than two computers, or several save slots, with a 512 KB mapper
+- Disk keys with more than two computers: a computer with all of its video memory needs 192 KB on the disk
 - Test on a Turbo-R
 
 ## Files
 
-- `bin/DC.COM`, `bin/DCV.COM`: compiled version 6.0, ready to copy to a disk
+- `bin/DC.COM`, `bin/DCV.COM`: compiled version 7.0, ready to copy to a disk
 - `*.MAC`: the sources, in UTF-8 with LF line endings
 - `original/`: untouched files (KOI8-R, CRLF), including `GF.MAC`, a separate
   small tool, and two compiled `GFI.COM` builds of 1.10. `COMS2/GFI.COM`
   matches `GFI.MAC`; the source of `COMS3/GFI.COM` is lost.
 - `tools/`: builds a `.COM` with the original M80 assembler, which you supply:
   `M80=/path/to/M80.COM python3 tools/build.py`
-- `tools/test_slots.py`: runs version 6.0 on simulated memory layouts
+- `tools/test_slots.py`: runs the 6.0 methods on simulated memory layouts
 - `tools/test_openmsx.py`: runs it in openMSX; system ROMs and DOS files are not
   included, see the comment at the top of the file
 - `tools/test_disk.py`: tests save and load in openMSX with real disk images: restart, wrong

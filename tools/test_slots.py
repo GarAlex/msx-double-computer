@@ -106,7 +106,7 @@ def run(a):
     if sy is None:
         R=m.vram;ram=b''.join(bytes(m.seg[(3-i)%m.n]) for i in range(4))
         d=[i for i in range(65536) if R[65536+i]!=ram[i] and not(0xF975<=i<0xFBA6 or 0x2F00<=i<0x3000 or 0xEF00<=i<0xF000 or i==65535)]
-        if 'version 6.0' not in text or 'in video memory' not in text or m[0xFDCC]!=0xC3:return name,'not installed: '+text
+        if 'version 7.0' not in text or 'in video memory' not in text or m[0xFDCC]!=0xC3:return name,'not installed: '+text
         if d or R[:32768]!=R[32768:65536]:return name,'copy: %d bytes from %04X'%(len(d),d[0] if d else 0)
         return name,None if second() else 'second start: '+''.join(out)
     err=[]
@@ -114,7 +114,7 @@ def run(a):
         if not c:err.append(t)
     small='V' in o.get('tail','')
     vsz=16384 if small else 65536
-    want('version 6.0' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
+    want('version 7.0' in text,'message');want(m.vram[:vsz]==m.vram[65536:65536+vsz],'VRAM copy')
     want(m[0xFAFC]==(0x89 if small else 0x8B),'MODE');want(m.map==[3,2,1,0],'mapper pages')
     want(m.a8==m.p*0x55,'slots');want(not m.badw,'write to ROM')
     # Pages 0 and 1 hold ROM, as in the BIOS interrupt handler. Page 2 stays RAM.
@@ -188,7 +188,7 @@ def run(a):
             poke(0x3975+0xC000,*[0]*384);poke(0xFAFC,0x8D);poke(0,0xC3,3,0xF2);poke(5,0xC3,6,0xF0);poke(0x80,2,32,82,13);poke(0x100,*com)
             k=other();out.clear();z80.SP=0xEFF0;z80.PC=0x100;go({0});t=''.join(out)
             if bad:want('No second' in t and m[0xFDCC]==0xC9 and other()==k,'R with a damaged second computer');continue
-            want('version 6.0' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
+            want('version 7.0' in t and other()==k,'R keeps the second computer');irq();z80.SP=0xEFE0;now(54);same(good,state(),'retrieve after R')
     want(not m.badw,'write to ROM');want(m.map==[3,2,1,0],'mapper pages');want(all(bytes(x)==y for x,y in zip(m.seg[8:],before[8:])),'extra RAM touched')
     want(not m.live,'interrupts on during a swap')
     if small:want(m.vram[16384:65536]!=m.vram[65536+16384:],'V option')

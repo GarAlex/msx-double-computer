@@ -1,7 +1,8 @@
-; Double Computer 6.0 - the loader. See DCDEF.MAC for how the program is put together.
+; Double Computer 7.0 - the loader. See DCDEF.MAC for how the program is put together.
 ;
 ;	DC		two computers, without disk keys
-;	DC NAME.EXT	the same with disk keys; when DC is running without them, add them
+;	DC 3		three computers, up to 6 with a big memory mapper
+;	DC NAME.EXT	two computers, the same with disk keys; when DC is running without them, add them
 ;			now, and when it has them, change the file
 ;	R		keep the sleeping computer that is in memory
 ;	V		16 KB of video memory for each computer
@@ -108,10 +109,10 @@ SLOTS:
 	LD	DE,E_RAM
 	JP	NZ,FAIL
 
-; Are there 8 different mapper pages? The ports are never read.
+; How many different mapper pages are there? The ports are never read.
 MAPPER:
-	LD	HL,SAVED+7
-	LD	B,8
+	LD	HL,SAVED+63
+	LD	B,64
 MT1:
 	LD	A,B
 	DEC	A
@@ -123,20 +124,21 @@ MT1:
 	LD	(8000h),A
 	DEC	HL
 	DJNZ	MT1
-	LD	BC,0800h	;C = page, D = error flag
-	LD	D,0
+	LD	C,0
 MT2:
 	LD	A,C
 	OUT	(0FEh),A
 	LD	A,(8000h)
 	CP	C
-	JR	Z,MT3
-	LD	D,1
-MT3:
+	JR	NZ,MT3
 	INC	C
-	DJNZ	MT2
+	BIT	6,C
+	JR	Z,MT2
+MT3:
+	LD	A,C
+	LD	(V_PAGES),A
 	LD	HL,SAVED
-	LD	BC,0800h
+	LD	BC,4000h
 MT4:
 	LD	A,C
 	OUT	(0FEh),A
@@ -145,12 +147,58 @@ MT4:
 	INC	HL
 	INC	C
 	DJNZ	MT4
-	LD	A,1
-	OUT	(0FEh),A
-	EI
-	LD	A,D
-	XOR	1
+	CALL	PAGE1
+	CALL	RAMDSK		;the pages below drive C: are free. With 128 KB there is
+	LD	C,A		; no place for both, and DC takes it, as always
+	LD	A,(V_PAGES)
+	CP	9
+	JR	C,MT5
+	SUB	C
+	CP	8
+	JR	NC,MT5
+	LD	(V_CDRV),A
+MT5:
+	CP	8
+	CCF
+	LD	B,A
+	SBC	A,A
+	AND	1
 	LD	(V_MAP),A
+	LD	A,B
+	LD	B,0
+MT6:
+	INC	B
+	SUB	12
+	JR	C,MT7
+	CP	4
+	JR	NC,MT6
+	INC	B
+MT7:
+	LD	A,B
+	LD	(V_MAX),A
+
+; The part for many computers: if two fit, without V and disk keys. R takes what is there
+	CP	2
+	JR	C,FEW
+	LD	A,(V_BANK)
+	OR	A
+	JR	Z,FEW
+	LD	A,(V_FILE)
+	OR	A
+	JR	NZ,FEW
+	LD	A,(V_REST)
+	OR	A
+	JR	Z,MANY
+	CALL	GETID
+	LD	A,L
+	AND	0E1h
+	CP	40h
+	JR	NZ,FEW
+MANY:
+	LD	A,1
+	LD	(V_MANY),A
+FEW:
+	EI
 
 ; Take the first part that fits: disk keys only with a file name
 	LD	HL,PARTS
@@ -177,6 +225,13 @@ PK1:
 	AND	F_DISK
 	JR	NZ,NEXTP
 	LD	A,C
+	AND	F_MANY
+	JR	Z,PK0
+	LD	A,(V_MANY)
+	OR	A
+	JR	Z,NEXTP
+PK0:
+	LD	A,C
 	AND	F_MAP
 	JR	NZ,PK2
 	LD	A,(V_REST)
@@ -184,6 +239,10 @@ PK1:
 	JR	NZ,NEXTP
 	JR	TAKE
 PK2:
+	LD	A,(V_CDRV)
+	OR	A
+	LD	DE,E_CDRV
+	JP	NZ,FAIL
 	LD	A,(V_MAP)
 	OR	A
 	JR	NZ,TAKE
@@ -201,6 +260,27 @@ TAKE:
 	POP	HL
 	LD	DE,PART
 	LDIR
+
+	LD	HL,V_NUM	;is that number possible?
+	LD	A,(H_FLAG)
+	AND	F_MANY
+	LD	A,2
+	LD	DE,E_TWO
+	JR	Z,NUM1
+	LD	A,(V_MAX)
+	LD	DE,E_ROOM
+NUM1:
+	CP	(HL)
+	JR	NC,NUM2
+	ADD	A,'0'
+	LD	(E_ROOMN),A
+	JP	FAIL
+NUM2:
+	LD	A,(HL)
+	CP	2
+	JR	NC,NUM3
+	LD	(HL),2
+NUM3:
 	LD	A,(V_BANK)
 	OR	A
 	JR	NZ,NOTV
@@ -242,7 +322,7 @@ INST:
 	CALL	H_INST
 	LD	A,(V_UP)
 	OR	A
-	JR	NZ,DONE
+	JP	NZ,DONE
 
 	LD	HL,KEY_HOOK
 	LD	DE,(H_OKEY)
@@ -256,7 +336,9 @@ INST:
 	LD	DE,(H_OCHG)
 	LD	BC,5
 	LDIR
-	CALL	NOMENU
+	LD	A,(H_FLAG)
+	AND	F_MANY
+	CALL	Z,NOMENU
 	LD	A,0C3h
 	LD	(KEY_HOOK),A
 	LD	(SCR_HOOK),A
@@ -270,6 +352,12 @@ INST:
 	LD	(SCR_HOOK+1),HL
 	LD	HL,(H_CHGE)
 	LD	(CHG_HOOK+1),HL
+	LD	A,(H_FLAG)
+	AND	F_MANY
+	JR	Z,TELL
+	CALL	H_FILL
+	JR	DONE
+TELL:
 	LD	A,(V_BANK)	;tell programs how much VRAM they have
 	OR	A
 	JR	Z,SETM
@@ -454,6 +542,38 @@ ADDSUM:
 	RET
 SUM:	DB	0
 
+; A = mapper pages of a Nike-DOS RAM disk, 0 = none. It takes the last pages. The driver
+; is in the hook for extended BIOS calls: ask it only if the code is right.
+RAMDSK:
+	LD	A,(0FFCAh)
+	CP	0C3h
+	JR	NZ,NODSK
+	LD	HL,(0FFCBh)
+	LD	DE,DSKCOD
+	LD	B,L_DSKC
+RD1:
+	LD	A,(DE)
+	OR	A
+	JR	Z,RD2
+	CP	(HL)
+	JR	NZ,NODSK
+RD2:
+	INC	HL
+	INC	DE
+	DJNZ	RD1
+	LD	DE,0
+	LD	BC,0FFFFh
+	LD	A,B
+	CALL	0FFCAh
+	DI
+	LD	A,E
+	RET
+NODSK:
+	XOR	A
+	RET
+DSKCOD:	DB	0FEh,0FFh,20h,0,0B8h,20h	;CP 0FFh / JR NZ / CP B / JR NZ
+L_DSKC	EQU	$-DSKCOD
+
 ; HL = ID of the sleeping computer. Interrupts are off
 GETID:
 	LD	A,SLEEP
@@ -480,7 +600,7 @@ SPREAD:
 	RET
 
 ; R = keep the second computer, V = 16 KB of VRAM each, F = any machine. A word with any other letter
-; is the file name; DOS has put words 1 and 2 at 5Ch and 6Ch.
+; is the file name, one digit is the number of computers; DOS has put words 1 and 2 at 5Ch and 6Ch.
 OPTIONS:
 	LD	HL,80h
 	LD	B,(HL)
@@ -498,7 +618,7 @@ OP1:
 	JR	OP1
 OP2:
 	INC	C
-	LD	D,0		;letters found: 1 = R, 2 = V, 4 = F, 8 = any other
+	LD	D,0		;letters found: 1 = R, 2 = V, 4 = F, 8 = any other, 16 = a digit
 OP3:
 	LD	A,B
 	OR	A
@@ -510,6 +630,19 @@ OP3:
 	DEC	B
 	CP	'/'
 	JR	Z,OP3
+	LD	E,A
+	SUB	'0'
+	CP	10
+	LD	A,E
+	JR	NC,OP3A
+	LD	E,8		;a second digit: this is a name
+	BIT	4,D
+	JR	NZ,OP4
+	SUB	'0'
+	LD	(DIGIT),A
+	LD	E,16
+	JR	OP4
+OP3A:
 	AND	0DFh
 	LD	E,1
 	CP	'R'
@@ -528,6 +661,12 @@ OP4:
 	JR	OP3
 OP6:
 	LD	A,D
+	CP	16
+	JR	NZ,OP6A
+	LD	A,(DIGIT)
+	LD	(V_NUM),A
+	JP	OP1
+OP6A:
 	CP	8
 	JR	NC,OP8
 	RRCA
@@ -554,7 +693,9 @@ OP8:
 	LD	A,6Ch
 OP9:
 	LD	(V_FILE),A
-	JR	OP1
+	JP	OP1
+
+DIGIT:	DB	0
 
 ; Find or make the file and get its place on the disk. Does not return if it cannot.
 FILE:
@@ -989,6 +1130,15 @@ E_RAM:
 	DB	'64 KB of RAM in one slot is needed','$'
 E_MAP:
 	DB	'R and disk keys need DC and 128 KB of mapped RAM in one slot','$'
+E_ROOM:
+	DB	'The memory is enough for '
+E_ROOMN:
+	DB	'2 computers','$'
+E_TWO:
+	DB	'Only 2 computers here: more need DC without V and disk keys,',0Dh,0Ah
+	DB	'and 512 KB of mapped RAM','$'
+E_CDRV:
+	DB	'Drive C: is in the memory for DC. Make it smaller first, with DISK','$'
 E_VERS:
 	DB	'Another version is installed','$'
 E_FILE:
@@ -1006,7 +1156,7 @@ M_FILE:
 E_REST:
 	DB	'No second computer to keep','$'
 TITLE:
-	DB	' Double computer     version 6.0',0Dh,0Ah
+	DB	' Double computer     version 7.0',0Dh,0Ah
 	DB	'(C) 1989 by Ted Chary & Garry Nosyrev,',0Dh,0Ah
 	DB	'  1992 by Ted Chary & Rst7.',0Dh,0Ah
 CRLF:	DB	0Dh,0Ah,'$'

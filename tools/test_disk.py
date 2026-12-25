@@ -97,14 +97,14 @@ def full(a): # save, load, restart, load again
     want('=done' in log,'did not finish '+err[-300:])
     if bad:return name,bad
     X=lambda n:(find(o[n+'.dsk'],'GAME.DC') or (0,b''))[1]
-    want('version6.0' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
+    want('version7.0' in sq(s.get('start')),'start message');want(same(X('new'),o['new.mem']),'a new file holds the other computer')
     want(o['new.dsk'][14*512:14*512+len(files()[0][1])]==files()[0][1],'other files on the disk')
     want('=busy1 1' in log and '=busy2 0' in log,'screen off only while saving')
     want(same(X('saved'),o['saved.mem']) and not same(X('saved'),X('new')),'the file holds the other computer');want(X('other')==X('saved'),'nothing is written without a save')
     want(not same(o['other.mem'],o['saved.mem']),'test: the other computer was changed');want(same(o['loaded.mem'],X('saved')),'load');want(o['loaded.dsk']==o['saved.dsk'],'load does not write')
     want(val(s.get('kept'))=='33','load leaves this computer alone: %s'%val(s.get('kept')));want(val(s.get('retr'))=='31','retrieve after load: %s'%val(s.get('retr')))
     want(same(X('game'),o['game.mem']),'save from a program that does not wait for keys');want(o['dead.run'][:6144]!=o['game.run'][:6144] or o['dead.run'][8192:14336]!=o['game.run'][8192:14336],'test: the picture was changed')
-    want('version6.0' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
+    want('version7.0' in sq(s.get('again')) and o['day2.dsk']==o['game.dsk'],'an existing file is not written at the start');want(same(o['day2.mem'],X('game')),'load after a restart')
     want(o['back.run'][:16384]==o['game.run'][:16384],'the picture after a restart');want('NEWDAY' in sq(s.get('dos')),'back in DOS');want('GAMEDC' in sq(s.get('dir')),'DIR afterwards')
     return name,bad
 def trouble(a): # disks that must not be touched
@@ -119,7 +119,7 @@ def trouble(a): # disks that must not be touched
     if bad:return name,bad
     b=image([('OTHER.TXT',bytes(range(256))*2000)],boot=False);a=image(f)
     want(o['nofile.dsk']==a and o['nofile2.dsk']==a and same(o['nofile.mem'],o['nofile2.mem']),'hotkeys without a file do nothing')
-    want('version6.0' in sq(s.get('set')) and find(o['set.dsk'],'GAME.DC'),'set a file when installed')
+    want('version7.0' in sq(s.get('set')) and find(o['set.dsk'],'GAME.DC'),'set a file when installed')
     want(o['b.dsk']==b,'the wrong disk was written');want(same(o['wrong.mem'],o['set.mem']),'the wrong disk changed the other computer');want(same(o['none.mem'],o['set.mem']),'no disk changed the other computer');want('ALIVE' in sq(s.get('alive')),'DOS goes on')
     want('notfromthisversion' in sq(s.get('foreign')) and find(o['two.dsk'],'DC.COM')[1]==f[2][1],'a foreign file is refused')
     want('Fileisset' in sq(s.get('two')) and find(o['two.dsk'],'TWO.DC') and find(o['two.dsk'],'GAME.DC')==find(o['set.dsk'],'GAME.DC'),'second file')
@@ -136,11 +136,11 @@ def later(a): # start without disk keys, add them later: computer 2 stays, and i
     want('=done' in log,'did not finish '+err[-300:])
     if bad:return name,bad
     X=lambda n,f='GAME.DC':(find(o[n+'.dsk'],f) or (0,b''))[1]
-    want('version6.0' in sq(s.get('start')) and '<F3>' not in sq(s.get('start')),'start without disk keys');want('<F3>' in sq(s.get('set')),'disk keys added')
+    want('version7.0' in sq(s.get('start')) and '<F3>' not in sq(s.get('start')),'start without disk keys');want('<F3>' in sq(s.get('set')),'disk keys added')
     want(same2(o['before.mem'],o['after.mem']),'adding the disk keys changed computer 2');want(same(X('after'),o['after.mem']),'new file')
     want(val(s.get('two'))=='22','computer 2 goes on');want(same(X('dos'),o['dos.mem']) and not same(X('dos'),X('after')),'save from computer 2');want('GAMEDC' in sq(s.get('dir')),'computer 1 goes on')
     want(same(X('two'),o['two.mem']),'save from computer 1');want('Fileisset' in sq(s.get('next')) and same(X('next','NEXT.DC'),o['next.mem']) and X('next')==X('two'),'another file')
-    want('version6.0' in sq(s.get('r')) and '<F3>' not in sq(s.get('r')) and same2(o['r.mem'],o['next.mem']),'R without disk keys keeps computer 2');want(val(s.get('r2'))=='23','computer 2 after R: %s'%val(s.get('r2')))
+    want('version7.0' in sq(s.get('r')) and '<F3>' not in sq(s.get('r')) and same2(o['r.mem'],o['next.mem']),'R without disk keys keeps computer 2');want(val(s.get('r2'))=='23','computer 2 after R: %s'%val(s.get('r2')))
     want('<F3>' in sq(s.get('r3')),'disk keys after R');want(val(s.get('r4'))=='23','load after R: %s'%val(s.get('r4')));return name,bad
 def refuse(a): # not enough space, or not in one piece
     name,machine,busy,text=a;bad=[];f=files();disk=image(f,busy)
@@ -149,7 +149,7 @@ def refuse(a): # not enough space, or not in one piece
     if sq(text) not in sq(s.get('start')):bad.append('message')
     if find(o['end.dsk'],'GAME.DC'):bad.append('the file was left on the disk')
     if o['end.dsk'][512:7*512]!=disk[512:7*512]:bad.append('the FAT was changed')
-    if 'version6.0' in sq(s.get('start')):bad.append('installed anyway')
+    if 'version7.0' in sq(s.get('start')):bad.append('installed anyway')
     return name,bad
 def protect(a): # write-protected: waits, CTRL+STOP gives up, nothing is lost
     name,machine=a;bad=[]
@@ -185,7 +185,7 @@ def moved(a): # a file made on one machine is refused on another one, and still 
     for m in (machine,*others):
         err,log,o,s=run(name,m,disk,[(5,'say {DC GAME.DC%s}'%opt),(12,'scr start'),(0,'sleep end'),(0,'fin')]);x='fromanothermachine' in sq(s.get('start'))
         if '=done' not in log:bad.append(m+' did not finish '+err[-300:]);continue
-        if x!=(m!=machine) or (m==machine)!=('version6.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
+        if x!=(m!=machine) or (m==machine)!=('version7.0' in sq(s.get('start'))):bad.append('%s: %s'%(m,sq(s.get('start'))[-120:]))
         if o['end.dsk']!=disk:bad.append(m+': the disk was changed')
     return name,bad
 def gaps(a): # free space in several places: the file takes the fewest pieces possible, and nothing else changes
@@ -196,7 +196,7 @@ def gaps(a): # free space in several places: the file takes the fewest pieces po
     f=find(o['end.dsk'],'GAME.DC')
     if not f:return name,['no file: '+sq(s.get('start'))[-80:]]
     if not same(f[1],o['end.mem']) or not same(find(o['save.dsk'],'GAME.DC')[1],o['save.mem']) or not same(o['load.mem'],find(o['save.dsk'],'GAME.DC')[1]):bad.append('contents')
-    if 'version6.0' not in sq(s.get('start')):bad.append('start message')
+    if 'version7.0' not in sq(s.get('start')):bad.append('start message')
     a,b=fat(disk),fat(o['load.dsk']);l=chain(o['load.dsk'],(f[0]-14)//2+2);mine=set(l);n=1+sum(y!=x+1 for x,y in zip(l,l[1:]))
     if not mine<=free:bad.append('used clusters were taken')
     if len(mine)!=128 or n!=pieces:bad.append('%d clusters in %d pieces'%(len(mine),n))

@@ -2,7 +2,8 @@
 
 A resident MSX-DOS program that turns one MSX2 with 128 KB of video memory into two
 independent 64 KB computers, switched with GRAPH then CTRL. With 128 KB of mapped RAM the
-other computer sleeps there, with only 64 KB of RAM it sleeps in video memory.
+other computer sleeps there, with only 64 KB of RAM it sleeps in video memory. With a bigger
+memory mapper there can be up to six computers, and up to eight on MSX1.
 
 The name is Double Computer. "GFI", used for the first version's files, was just a
 combination of letters that sounded good.
@@ -49,8 +50,8 @@ only: another one would write over the new files. A `C:` in video memory (`DISK 
 Remove `VDISK` from `CONFIG.SYS` to use it.
 
 In openMSX a switch takes 3.5 seconds, a copy or retrieve 1.3. The palette is not saved, as before. `DC 3` works on a real
-Sanyo PHC-70FD with an SD-512 cartridge. Tested in openMSX: 256 KB, 512 KB and 1 MB, MSX1, MSX2 and MSX2+, SCREEN 2, 5 to 8 and 12, with MSX-DOS 1 and
-Nike-DOS 3.62.
+Sanyo PHC-70FD with an SD-512 cartridge. Tested only in openMSX: six
+computers with 1 MB, MSX1, and SCREEN 5 to 8 and 12.
 
 ## Version 6.0
 

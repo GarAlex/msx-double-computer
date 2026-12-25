@@ -48,8 +48,8 @@ only: another one would write over the new files. A `C:` in video memory (`DISK 
 `DC R` does not go together with such a `C:`. Nike-DOS makes a new `C:` at the restart, in the memory of computer 2.
 Remove `VDISK` from `CONFIG.SYS` to use it.
 
-In openMSX a switch takes 3.5 seconds, a copy or retrieve 1.3. The palette is not saved, as before. Tested only in openMSX
-so far: 256 KB, 512 KB and 1 MB, MSX1, MSX2 and MSX2+, SCREEN 2, 5 to 8 and 12, with MSX-DOS 1 and
+In openMSX a switch takes 3.5 seconds, a copy or retrieve 1.3. The palette is not saved, as before. `DC 3` works on a real
+Sanyo PHC-70FD with an SD-512 cartridge. Tested in openMSX: 256 KB, 512 KB and 1 MB, MSX1, MSX2 and MSX2+, SCREEN 2, 5 to 8 and 12, with MSX-DOS 1 and
 Nike-DOS 3.62.
 
 ## Version 6.0
